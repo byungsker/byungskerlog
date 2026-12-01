@@ -4,7 +4,7 @@ import { StructuredData } from "@/components/seo/StructuredData";
 import { siteConfig } from "@/lib/site-config";
 
 describe("구조화 데이터", () => {
-  it("전역 구조화 데이터에 권위 도메인만 사용한다", () => {
+  it("블로그의 공식 도메인과 한글 사이트 이름을 제공한다", () => {
     const markup = renderToStaticMarkup(<StructuredData type="blog" />);
     const json = markup.match(/<script[^>]*>(.*)<\/script>/)?.[1];
 
@@ -13,7 +13,14 @@ describe("구조화 데이터", () => {
     const structuredData = JSON.parse(json ?? "{}");
     const serialized = JSON.stringify(structuredData);
 
-    expect(serialized).toContain(siteConfig.url);
+    expect(structuredData["@graph"]).toContainEqual(
+      expect.objectContaining({
+        "@type": "WebSite",
+        name: "병스커로그",
+        alternateName: ["Byungsker Log", "byungskerlog"],
+        url: siteConfig.url,
+      })
+    );
     expect(serialized).not.toContain("https://byungskerlog.vercel.app");
   });
 
@@ -32,6 +39,11 @@ describe("구조화 데이터", () => {
 
     expect(markup).not.toContain("</script><script>");
     expect(json).toContain("\\u003c/script>");
-    expect(JSON.parse(json ?? "{}")["@graph"][3].headline).toContain("</script>");
+    expect(JSON.parse(json ?? "{}")["@graph"]).toContainEqual(
+      expect.objectContaining({
+        "@type": "BlogPosting",
+        headline: expect.stringContaining("</script>"),
+      })
+    );
   });
 });

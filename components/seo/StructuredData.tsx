@@ -35,7 +35,7 @@ export function StructuredData({ type, data }: StructuredDataProps) {
       "@type": "Organization",
       "@id": `${siteUrl}/#organization`,
       name: siteConfig.siteName,
-      alternateName: ["병스커로그", "Byungsker Log"],
+      alternateName: ["Byungsker Log", "byungskerlog"],
       url: siteUrl,
       logo: {
         "@type": "ImageObject",
@@ -49,7 +49,7 @@ export function StructuredData({ type, data }: StructuredDataProps) {
       "@type": "WebSite",
       "@id": `${siteUrl}/#website`,
       name: siteConfig.siteName,
-      alternateName: ["병스커로그", "Byungsker Log"],
+      alternateName: ["Byungsker Log", "byungskerlog"],
       url: siteUrl,
       description: siteDescription,
       publisher: { "@id": `${siteUrl}/#organization` },

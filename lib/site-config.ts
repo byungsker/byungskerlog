@@ -1,7 +1,7 @@
 // 사이트 전역 설정
 export const siteConfig = {
   name: "병스커로그",
-  siteName: "byungskerlog",
+  siteName: "병스커로그",
   titlePrefix: "병스커로그 (Byungskerlog)",
   description: "프로덕트 엔지니어(Product Engineer) 병스커의 개발 블로그",
   url: "https://blog.byungsker.com",
