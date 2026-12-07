@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useUser } from "@stackframe/stack";
+import { useBlogUser } from "@/lib/client-auth";
 import { Users } from "lucide-react";
 import { queryKeys } from "@/lib/queryKeys";
 import { apiClient } from "@/lib/api/client";
@@ -17,7 +17,7 @@ async function fetchVisitorStats(): Promise<VisitorStats> {
 }
 
 export function VisitorCount() {
-  const user = useUser();
+  const user = useBlogUser();
 
   const { data: stats, isLoading, isError } = useQuery({
     queryKey: queryKeys.visitors.all,

@@ -1,7 +1,4 @@
-import { Suspense } from "react";
 import { PostsPageLoader } from "@/components/pages/PostsPageLoader";
-import { PostsListSkeleton } from "@/components/skeleton/PostsListSkeleton";
-import { Skeleton } from "@/components/ui/Skeleton";
 import type { Metadata } from "next";
 import { siteTitle, siteUrl } from "@/lib/site-config";
 
@@ -34,13 +31,9 @@ export default async function PostsPage({ searchParams }: PostsPageProps) {
       <div className="max-w-5xl mx-auto">
         <div className="posts-header flex items-baseline gap-3 mb-8">
           <h1 className="text-4xl font-bold">Posts</h1>
-          <Suspense fallback={<Skeleton className="h-7 w-8" />}>
-            <PostsPageLoader page={page} countOnly />
-          </Suspense>
+          <PostsPageLoader page={page} countOnly />
         </div>
-        <Suspense fallback={<PostsListSkeleton />}>
-          <PostsPageLoader page={page} />
-        </Suspense>
+        <PostsPageLoader page={page} />
       </div>
     </div>
   );

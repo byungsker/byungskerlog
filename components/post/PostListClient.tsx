@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { format } from "date-fns";
@@ -11,7 +11,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/Tabs";
 import { calculateReadingTime } from "@/lib/reading-time";
-import { useUser } from "@stackframe/stack";
+import { useBlogUser } from "@/lib/client-auth";
 import { useRouter } from "next/navigation";
 import { useHomePosts, usePopularPosts, type HomePost } from "@/hooks/usePosts";
 import { useDeletePost } from "@/hooks/useDeletePost";
@@ -26,18 +26,17 @@ type ViewMode = "card" | "list";
 const VIEW_MODE_KEY = "home-view-mode";
 
 export function PostListClient({ initialData }: PostListClientProps) {
-  const user = useUser();
+  const user = useBlogUser();
   const router = useRouter();
   const [sortType, setSortType] = useState<SortType>("latest");
-  const [viewMode, setViewMode] = useState<ViewMode>(() => {
-    if (typeof window !== "undefined") {
-      const saved = localStorage.getItem(VIEW_MODE_KEY);
-      if (saved === "card" || saved === "list") {
-        return saved;
-      }
+  const [viewMode, setViewMode] = useState<ViewMode>("card");
+
+  useEffect(() => {
+    if (localStorage.getItem(VIEW_MODE_KEY) === "list") {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setViewMode("list");
     }
-    return "card";
-  });
+  }, []);
 
   const handleViewModeChange = (mode: ViewMode) => {
     setViewMode(mode);

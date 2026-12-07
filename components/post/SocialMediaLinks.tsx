@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { useUser } from "@stackframe/stack";
+import { useBlogUser } from "@/lib/client-auth";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/DropdownMenu";
 import { SocialMediaContentModal } from "@/components/modals/SocialMediaContentModal";
 import { ExternalLink, FileText } from "lucide-react";
@@ -33,7 +33,7 @@ export function SocialMediaLinks({
   linkedinContent,
   threadsContent,
 }: SocialMediaLinksProps) {
-  const user = useUser();
+  const user = useBlogUser();
   const [linkedinModalOpen, setLinkedinModalOpen] = useState(false);
   const [threadsModalOpen, setThreadsModalOpen] = useState(false);
 

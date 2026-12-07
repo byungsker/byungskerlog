@@ -5,6 +5,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
 import { cn } from "@/lib/utils";
+import { BlogAuthProvider } from "@/components/common/BlogAuthProvider";
 import { ThemeProvider } from "@/components/common/ThemeProvider";
 import { Header } from "@/components/layout/Header";
 import { Footer } from "@/components/layout/Footer";
@@ -146,6 +147,22 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const site = (
+    <BlogAuthProvider enabled={Boolean(stackClientApp)}>
+      <ThemeProvider>
+        <Providers>
+          <div className="relative flex min-h-screen flex-col">
+            <Header />
+            <main className="flex-1">{children}</main>
+            <Footer />
+          </div>
+          <Toaster />
+          <ImageProtection />
+        </Providers>
+      </ThemeProvider>
+    </BlogAuthProvider>
+  );
+
   return (
     <html lang="ko" suppressHydrationWarning>
       <body className={cn("min-h-screen bg-background font-sans antialiased", geistSans.variable, geistMono.variable)}>
@@ -153,33 +170,9 @@ export default function RootLayout({
         <StructuredData type="blog" />
         {stackClientApp ? (
           <StackProvider app={stackClientApp}>
-            <StackTheme>
-              <ThemeProvider>
-                <Providers>
-                  <div className="relative flex min-h-screen flex-col">
-                    <Header />
-                    <main className="flex-1">{children}</main>
-                    <Footer />
-                  </div>
-                  <Toaster />
-                  <ImageProtection />
-                </Providers>
-              </ThemeProvider>
-            </StackTheme>
+            <StackTheme>{site}</StackTheme>
           </StackProvider>
-        ) : (
-          <ThemeProvider>
-            <Providers>
-              <div className="relative flex min-h-screen flex-col">
-                <Header />
-                <main className="flex-1">{children}</main>
-                <Footer />
-              </div>
-              <Toaster />
-              <ImageProtection />
-            </Providers>
-          </ThemeProvider>
-        )}
+        ) : site}
       </body>
     </html>
   );

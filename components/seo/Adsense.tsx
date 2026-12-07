@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { normalizeAdsenseClientId, normalizeAdsenseSlot } from "@/lib/adsense";
-import { useIsAdmin } from "@/lib/client-auth";
+import { useCanShowAds } from "@/lib/client-auth";
 
 interface AdSenseProps {
   adClient?: string | null;
@@ -29,7 +29,7 @@ export function AdSense({
 }: AdSenseProps) {
   const normalizedClientId = normalizeAdsenseClientId(adClient);
   const normalizedSlot = normalizeAdsenseSlot(adSlot);
-  const isAdmin = useIsAdmin();
+  const canShowAds = useCanShowAds();
   const mounted = useSyncExternalStore(
     emptySubscribe,
     () => true,
@@ -40,7 +40,7 @@ export function AdSense({
 
   useEffect(() => {
     const adElement = adElementRef.current;
-    if (!mounted || isAdmin || !normalizedClientId || !normalizedSlot || !adElement || pushRef.current) return;
+    if (!mounted || !canShowAds || !normalizedClientId || !normalizedSlot || !adElement || pushRef.current) return;
 
     if (adElement.dataset.adsbygoogleStatus) {
       pushRef.current = true;
@@ -57,9 +57,9 @@ export function AdSense({
     } catch (error) {
       console.error("AdSense error:", error);
     }
-  }, [isAdmin, mounted, normalizedClientId, normalizedSlot]);
+  }, [canShowAds, mounted, normalizedClientId, normalizedSlot]);
 
-  if (!mounted || !normalizedClientId || !normalizedSlot || isAdmin) {
+  if (!mounted || !normalizedClientId || !normalizedSlot || !canShowAds) {
     return null;
   }
 

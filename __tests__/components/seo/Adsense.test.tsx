@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 
-const authState = vi.hoisted(() => ({ isAdmin: false }));
+const authState = vi.hoisted(() => ({ isAdmin: false, isResolved: true }));
 
 vi.mock("@/lib/client-auth", () => ({
-  useIsAdmin: () => authState.isAdmin,
+  useCanShowAds: () => authState.isResolved && !authState.isAdmin,
 }));
 
 import { AdSense } from "@/components/seo/Adsense";
@@ -17,6 +17,7 @@ interface WindowWithAdsbygoogle extends Window {
 describe("AdSense 렌더링 경계", () => {
   beforeEach(() => {
     authState.isAdmin = false;
+    authState.isResolved = true;
     process.env.NEXT_PUBLIC_ADSENSE_CLIENT_ID = "ca-pub-1234567890123456";
     delete (window as WindowWithAdsbygoogle).adsbygoogle;
     document.getElementById("google-adsense-script")?.remove();
@@ -56,6 +57,28 @@ describe("AdSense 렌더링 경계", () => {
     expect(container).toBeEmptyDOMElement();
     await waitFor(() => expect(document.getElementById("google-adsense-script")).toBeNull());
     expect((window as WindowWithAdsbygoogle).adsbygoogle).toBeUndefined();
+  });
+
+  it("로그인 상태 확인을 마치면 슬롯과 스크립트를 표시한다", async () => {
+    const renderAds = () => (
+      <>
+        <ConditionalAdsenseScript clientId="ca-pub-1234567890123456" />
+        <AdSense adClient="ca-pub-1234567890123456" adSlot="1234567890" />
+      </>
+    );
+    authState.isResolved = false;
+    const { container, rerender } = render(renderAds());
+
+    expect(container).toBeEmptyDOMElement();
+    expect(document.getElementById("google-adsense-script")).toBeNull();
+
+    authState.isResolved = true;
+    rerender(renderAds());
+
+    await waitFor(() => {
+      expect(document.getElementById("google-adsense-script")).not.toBeNull();
+      expect(container.querySelector("ins.adsbygoogle")).not.toBeNull();
+    });
   });
 
   it("스크립트는 유효한 client ID로 한 번만 삽입한다", async () => {

@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/Button";
 import { ShortPostsSkeleton } from "@/components/skeleton/ShortPostsSkeleton";
 import { ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { calculateReadingTime } from "@/lib/reading-time";
-import { useUser } from "@stackframe/stack";
+import { useBlogUser } from "@/lib/client-auth";
 import { useRouter } from "next/navigation";
 import { useShortPosts, type ShortPostsData } from "@/hooks/useShortPosts";
 import { useDeletePost } from "@/hooks/useDeletePost";
@@ -18,7 +18,7 @@ interface ShortPostsPageClientProps {
 }
 
 export function ShortPostsPageClient({ initialData, currentPage }: ShortPostsPageClientProps) {
-  const user = useUser();
+  const user = useBlogUser();
   const router = useRouter();
   const { handleLinkClick } = useScrollRestoration("short-posts", currentPage);
 
