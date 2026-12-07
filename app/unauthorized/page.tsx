@@ -4,8 +4,17 @@ import { useEffect, useState } from "react";
 import { useStackApp } from "@stackframe/stack";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
+import { StackClientContent } from "@/components/common/BlogAuthProvider";
 
 export default function UnauthorizedPage() {
+  return (
+    <StackClientContent>
+      <UnauthorizedAccount />
+    </StackClientContent>
+  );
+}
+
+function UnauthorizedAccount() {
   const app = useStackApp();
   const router = useRouter();
   const [isDeleting, setIsDeleting] = useState(true);

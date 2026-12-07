@@ -1,13 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { useUser } from "@stackframe/stack";
+import { useBlogUser } from "@/lib/client-auth";
 import { Button } from "@/components/ui/Button";
 import { Pencil } from "lucide-react";
 import { AboutEditModal } from "@/components/modals/AboutEditModal";
 
 export function AboutPageActions() {
-  const user = useUser();
+  const user = useBlogUser();
   const [isModalOpen, setIsModalOpen] = useState(false);
 
   if (!user) {

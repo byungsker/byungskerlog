@@ -8,7 +8,7 @@ import { Badge } from "@/components/ui/Badge";
 import { BookOpen, ChevronLeft, ChevronRight, Pencil, Trash2 } from "lucide-react";
 import { PostsListSkeleton } from "@/components/skeleton/PostsListSkeleton";
 import { calculateReadingTime } from "@/lib/reading-time";
-import { useUser } from "@stackframe/stack";
+import { useBlogUser } from "@/lib/client-auth";
 import { useRouter } from "next/navigation";
 import { usePosts, type PostsData } from "@/hooks/usePosts";
 import { useDeletePost } from "@/hooks/useDeletePost";
@@ -20,7 +20,7 @@ interface PostsPageClientProps {
 }
 
 export function PostsPageClient({ initialData, currentPage }: PostsPageClientProps) {
-  const user = useUser();
+  const user = useBlogUser();
   const router = useRouter();
   const { handleLinkClick } = useScrollRestoration("posts", currentPage);
 

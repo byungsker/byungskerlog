@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { useIsAdmin } from "@/lib/client-auth";
+import { useCanShowAds } from "@/lib/client-auth";
 import { normalizeAdsenseClientId } from "@/lib/adsense";
 
 const ADSENSE_SCRIPT_ID = "google-adsense-script";
@@ -12,13 +12,13 @@ interface ConditionalAdsenseScriptProps {
 }
 
 export function ConditionalAdsenseScript({ clientId }: ConditionalAdsenseScriptProps) {
-  const isAdmin = useIsAdmin();
+  const canShowAds = useCanShowAds();
   const normalizedClientId = normalizeAdsenseClientId(clientId);
 
   useEffect(() => {
     const existingScript = document.getElementById(ADSENSE_SCRIPT_ID);
 
-    if (isAdmin || !normalizedClientId) {
+    if (!canShowAds || !normalizedClientId) {
       existingScript?.remove();
       return;
     }
@@ -40,7 +40,7 @@ export function ConditionalAdsenseScript({ clientId }: ConditionalAdsenseScriptP
     return () => {
       script.remove();
     };
-  }, [isAdmin, normalizedClientId]);
+  }, [canShowAds, normalizedClientId]);
 
   return null;
 }

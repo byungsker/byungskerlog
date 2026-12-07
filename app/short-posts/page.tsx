@@ -1,7 +1,4 @@
-import { Suspense } from "react";
 import { ShortPostsPageLoader } from "@/components/short-post/ShortPostsPageLoader";
-import { ShortPostsSkeleton } from "@/components/skeleton/ShortPostsSkeleton";
-import { Skeleton } from "@/components/ui/Skeleton";
 import type { Metadata } from "next";
 import { prisma } from "@/lib/prisma";
 import { isPostIndexable } from "@/lib/content-policy";
@@ -46,16 +43,12 @@ export default async function ShortPostsPage({ searchParams }: ShortPostsPagePro
       <div className="max-w-5xl mx-auto">
         <div className="short-posts-header flex items-baseline gap-3 mb-8">
           <h1 className="text-4xl font-bold">Shorts</h1>
-          <Suspense fallback={<Skeleton className="h-7 w-8" />}>
-            <ShortPostsPageLoader page={page} countOnly />
-          </Suspense>
+          <ShortPostsPageLoader page={page} countOnly />
         </div>
         <p className="short-posts-import-note mb-8 text-sm text-muted-foreground">
           LinkedIn 글은 계정 소유자가 확인한 원문 또는 승인된 내보내기 데이터에서 가져옵니다.
         </p>
-        <Suspense fallback={<ShortPostsSkeleton />}>
-          <ShortPostsPageLoader page={page} />
-        </Suspense>
+        <ShortPostsPageLoader page={page} />
       </div>
     </div>
   );

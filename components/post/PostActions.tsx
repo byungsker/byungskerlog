@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { useUser } from "@stackframe/stack";
+import { useBlogUser } from "@/lib/client-auth";
 import { Button } from "@/components/ui/Button";
 import { Pencil, Trash2, Share2 } from "lucide-react";
 import { SubSlugModal } from "@/components/modals/SubSlugModal";
@@ -17,7 +17,7 @@ interface PostActionsProps {
 }
 
 export function PostActions({ postId, postTitle, postSlug, postSubSlug }: PostActionsProps) {
-  const user = useUser();
+  const user = useBlogUser();
   const router = useRouter();
   const [showSubSlugModal, setShowSubSlugModal] = useState(false);
   const [currentSubSlug, setCurrentSubSlug] = useState(postSubSlug || null);

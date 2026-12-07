@@ -7,7 +7,7 @@ import { ThemeToggle } from "@/components/common/ThemeToggle";
 import { VisitorCount } from "@/components/analytics/VisitorCount";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
-import { useUser, useStackApp } from "@stackframe/stack";
+import { useBlogUser } from "@/lib/client-auth";
 import { isAdminEmail } from "@/lib/auth-allowlist";
 import { useScrollHeader } from "@/hooks/useScrollHeader";
 import { Button } from "@/components/ui/Button";
@@ -16,8 +16,7 @@ import { PenSquare, LogOut, Menu, FileText, FolderOpen, ChevronDown, ChevronsRig
 
 export function Header() {
   const pathname = usePathname();
-  const user = useUser();
-  const app = useStackApp();
+  const user = useBlogUser();
   const [isOpen, setIsOpen] = useState(false);
   const [isAdminMenuOpen, setIsAdminMenuOpen] = useState(false);
 
@@ -44,7 +43,7 @@ export function Header() {
   ];
 
   const handleLogout = async () => {
-    await app.signOut();
+    await user?.signOut();
     setIsAdminMenuOpen(false);
   };
 

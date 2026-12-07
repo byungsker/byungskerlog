@@ -1,9 +1,7 @@
-import { Suspense } from "react";
 import { prisma } from "@/lib/prisma";
 import { notFound, permanentRedirect } from "next/navigation";
 import type { Metadata } from "next";
 import { PostDetailLoader } from "@/components/post/PostDetailLoader";
-import { PostDetailSkeleton } from "@/components/skeleton/PostDetailSkeleton";
 import { siteConfig, siteTitle } from "@/lib/site-config";
 import { isPostIndexable } from "@/lib/content-policy";
 import { getCanonicalPostSlug } from "@/lib/public-post-policy";
@@ -130,9 +128,5 @@ export default async function PostPage({ params }: { params: Promise<{ slug: str
     }
   }
 
-  return (
-    <Suspense fallback={<PostDetailSkeleton />}>
-      <PostDetailLoader slug={slug} isFromShort={false} />
-    </Suspense>
-  );
+  return <PostDetailLoader slug={slug} isFromShort={false} />;
 }

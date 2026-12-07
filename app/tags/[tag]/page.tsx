@@ -1,11 +1,9 @@
-import { Suspense } from "react";
 import { prisma } from "@/lib/prisma";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { format } from "date-fns";
 import { ArrowLeft } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
-import { PostsListSkeleton } from "@/components/skeleton/PostsListSkeleton";
 import type { Metadata } from "next";
 import { getPublicPostSlugFilter } from "@/lib/public-post-policy";
 import { isPostIndexable } from "@/lib/content-policy";
@@ -173,9 +171,7 @@ export default async function TagPage({ params }: { params: Promise<{ tag: strin
           </Link>
           <h1 className="text-4xl font-bold">#{decodedTag}</h1>
         </div>
-        <Suspense fallback={<PostsListSkeleton />}>
-          <TagPageContent tag={tag} />
-        </Suspense>
+        <TagPageContent tag={tag} />
       </div>
     </div>
   );
