@@ -3,6 +3,7 @@ import { notFound, permanentRedirect } from "next/navigation";
 import type { Metadata } from "next";
 import { PostDetailLoader } from "@/components/post/PostDetailLoader";
 import { siteConfig, siteTitle } from "@/lib/site-config";
+import { getPostOpenGraphImageUrl } from "@/lib/post-open-graph-url";
 import { isPostIndexable } from "@/lib/content-policy";
 import { getCanonicalPostSlug } from "@/lib/public-post-policy";
 
@@ -59,7 +60,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
   const post = { ...postData, tags: postData.tags.map((t) => t.name) };
   const canonicalUrl = `${siteUrl}/posts/${post.slug}`;
-  const ogImageUrl = `${siteUrl}/posts/${encodeURIComponent(post.slug)}/opengraph-image`;
+  const ogImageUrl = getPostOpenGraphImageUrl("LONG", post);
   const description = post.excerpt || post.content.replace(/[#*`\n]/g, "").substring(0, 200) + "...";
   const isThin = !isPostIndexable("LONG", post.content);
 

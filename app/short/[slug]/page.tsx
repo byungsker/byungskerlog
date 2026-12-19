@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { PostDetailLoader } from "@/components/post/PostDetailLoader";
 import { getPost } from "@/lib/post-data";
 import { siteConfig, siteTitle } from "@/lib/site-config";
+import { getPostOpenGraphImageUrl } from "@/lib/post-open-graph-url";
 import { isPostIndexable } from "@/lib/content-policy";
 
 export const revalidate = 3600;
@@ -45,7 +46,7 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
   const post = { ...postData, tags: postData.tags.map((t) => t.name) };
   const canonicalUrl = `${siteUrl}/short/${post.slug}`;
-  const ogImageUrl = `${siteUrl}/short/${encodeURIComponent(post.slug)}/opengraph-image`;
+  const ogImageUrl = getPostOpenGraphImageUrl("SHORT", post);
   const description = post.excerpt || post.content.replace(/[#*`\n]/g, "").substring(0, 200) + "...";
 
   return {
