@@ -16,6 +16,8 @@ vi.mock("@/components/post/PostDetailLoader", () => ({ PostDetailLoader: () => n
 vi.mock("@/components/skeleton/PostDetailSkeleton", () => ({ PostDetailSkeleton: () => null }));
 
 import PostPage, { generateMetadata } from "@/app/posts/[slug]/page";
+import ShortPostPage from "@/app/short/[slug]/page";
+import { validateHeaderValue } from "node:http";
 
 describe("중복 LONG 포스트 URL 통합", () => {
   beforeEach(() => {
@@ -41,5 +43,30 @@ describe("중복 LONG 포스트 URL 통합", () => {
     expect(metadata.robots).toEqual({ index: false, follow: true });
     expect(metadata.alternates).toEqual({ canonical: "https://blog.byungsker.com/posts/web-app-splash-screen" });
     expect(mockPrisma.post.findFirst).not.toHaveBeenCalled();
+  });
+});
+
+describe("한글 redirect의 Location 헤더", () => {
+  beforeEach(() => {
+    resetPrismaMocks();
+    navigationMocks.permanentRedirect.mockClear();
+  });
+
+  it.each([
+    ["장문에서 짧은 글", PostPage, "SHORT", "/short"],
+    ["장문 별칭", PostPage, "LONG", "/posts"],
+    ["짧은 글 별칭", ShortPostPage, "SHORT", "/short"],
+  ] as const)("%s: 한글 경로를 안전한 Location으로 인코딩한다", async (_case, page, type, prefix) => {
+    const slug = "한글-게시물";
+    const destination = `${prefix}/${encodeURIComponent(slug)}`;
+    mockPrisma.post.findFirst.mockResolvedValueOnce({ slug, type });
+
+    await expect(page({ params: Promise.resolve({ slug: "old-slug" }) })).rejects.toThrow(
+      `redirect:${destination}`
+    );
+
+    const location = navigationMocks.permanentRedirect.mock.calls[0][0];
+    expect(location).toBe(destination);
+    expect(() => validateHeaderValue("Location", location)).not.toThrow();
   });
 });
