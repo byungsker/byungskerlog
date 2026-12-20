@@ -108,7 +108,7 @@ export default async function PostPage({ params }: { params: Promise<{ slug: str
   const canonicalSlug = getCanonicalPostSlug(decodedSlug);
 
   if (canonicalSlug !== decodedSlug) {
-    permanentRedirect(`/posts/${canonicalSlug}`);
+    permanentRedirect(`/posts/${encodeURIComponent(canonicalSlug)}`);
   }
 
   const post = await prisma.post.findFirst({
@@ -121,10 +121,10 @@ export default async function PostPage({ params }: { params: Promise<{ slug: str
 
   if (post) {
     if (post.type === "SHORT") {
-      permanentRedirect(`/short/${post.slug}`);
+      permanentRedirect(`/short/${encodeURIComponent(post.slug)}`);
     }
     if (post.slug !== decodedSlug) {
-      permanentRedirect(`/posts/${post.slug}`);
+      permanentRedirect(`/posts/${encodeURIComponent(post.slug)}`);
     }
   }
 

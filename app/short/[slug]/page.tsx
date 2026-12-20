@@ -100,7 +100,7 @@ export default async function ShortPostPage({ params }: { params: Promise<{ slug
   });
 
   if (baseMatch && baseMatch.slug !== decodedSlug) {
-    permanentRedirect(`/short/${baseMatch.slug}`);
+    permanentRedirect(`/short/${encodeURIComponent(baseMatch.slug)}`);
   }
 
   const post = await getPost(slug);
