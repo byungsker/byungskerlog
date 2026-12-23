@@ -1,13 +1,10 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getPublicPostSlugFilter } from "@/lib/public-post-policy";
 
-export async function getPost(slug: string) {
-  const decodedSlug = decodeURIComponent(slug);
+async function getPostMatching(where: Prisma.PostWhereInput) {
   const postData = await prisma.post.findFirst({
-    where: {
-      published: true,
-      OR: [{ slug: decodedSlug }, { subSlug: decodedSlug }],
-    },
+    where: { ...where, published: true },
     include: {
       series: true,
       tags: { select: { name: true } },
@@ -25,6 +22,15 @@ export async function getPost(slug: string) {
     ...postData,
     tags: postData.tags.map((t) => t.name),
   };
+}
+
+export async function getPost(slug: string) {
+  const decodedSlug = decodeURIComponent(slug);
+  return getPostMatching({ OR: [{ slug: decodedSlug }, { subSlug: decodedSlug }] });
+}
+
+export async function getCanonicalLongPost(decodedSlug: string) {
+  return getPostMatching({ slug: decodedSlug, type: "LONG" });
 }
 
 export async function getSeriesPosts(seriesId: string | null) {

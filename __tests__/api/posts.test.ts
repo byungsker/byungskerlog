@@ -251,6 +251,7 @@ describe("게시글 목록 조회 GET /api/posts", () => {
 describe("게시글 생성 POST /api/posts", () => {
   beforeEach(() => {
     resetPrismaMocks();
+    mockPrisma.post.findMany.mockResolvedValue([]);
     mockPrisma.$queryRaw.mockResolvedValue([]);
     mockPrisma.readingSession.groupBy.mockResolvedValue([]);
     mockGetAuthUser.mockReset();

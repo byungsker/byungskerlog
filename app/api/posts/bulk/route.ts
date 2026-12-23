@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readDetailCacheSnapshot, invalidateDetailChanges } from "@/lib/detail-cache";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { revalidatePostListCaches } from "@/lib/post-cache";
@@ -33,6 +34,7 @@ export async function POST(request: NextRequest) {
       throw ApiError.validationError("Invalid action. Must be 'delete', 'publish', or 'unpublish'");
     }
 
+    const before = await readDetailCacheSnapshot();
     let result: { count: number };
 
     switch (action) {
@@ -60,6 +62,7 @@ export async function POST(request: NextRequest) {
         throw ApiError.validationError("Invalid action");
     }
 
+    await invalidateDetailChanges(before, postIds);
     revalidatePath("/");
     revalidatePath("/posts");
     revalidatePath("/short-posts");

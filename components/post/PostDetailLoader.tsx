@@ -1,14 +1,16 @@
 import { notFound } from "next/navigation";
 import { PostDetail } from "./PostDetail";
+import type { Post } from "@/lib/post-data";
 import { getPost, getSeriesPosts, getPrevNextPosts, getRelatedPosts, getShortPostsNav } from "@/lib/post-data";
 
 interface PostDetailLoaderProps {
   slug: string;
   isFromShort?: boolean;
+  post?: Post;
 }
 
-export async function PostDetailLoader({ slug, isFromShort = false }: PostDetailLoaderProps) {
-  const post = await getPost(slug);
+export async function PostDetailLoader({ slug, isFromShort = false, post: loadedPost }: PostDetailLoaderProps) {
+  const post = loadedPost ?? (await getPost(slug));
 
   if (!post) {
     notFound();

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { revalidatePostListCaches } from "@/lib/post-cache";
+import { readDetailCacheSnapshot, invalidateDetailChanges } from "@/lib/detail-cache";
 import { revalidatePath } from "next/cache";
 import { getAuthUser, isAuthorizedAdmin } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api/errors";
@@ -21,15 +22,6 @@ function getUniqueConstraintModel(error: object): string {
   }
 
   return String(error.meta.modelName).toLowerCase();
-}
-
-function revalidatePublicPostPaths(slugs: Array<string | null | undefined>): void {
-  const validSlugs = new Set(slugs.filter((slug): slug is string => Boolean(slug)));
-
-  for (const slug of validSlugs) {
-    revalidatePath(`/posts/${slug}`);
-    revalidatePath(`/short/${slug}`);
-  }
 }
 
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -53,6 +45,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
       throw ApiError.notFound("Post");
     }
 
+    const before = await readDetailCacheSnapshot();
     await prisma.post.delete({
       where: { id },
     });
@@ -61,7 +54,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     revalidatePath("/posts");
     revalidatePath("/short-posts");
     revalidatePath("/tags");
-    revalidatePublicPostPaths([post.slug, post.subSlug]);
+    await invalidateDetailChanges(before, [id], [], [post.slug, post.subSlug]);
     revalidatePath("/sitemap.xml");
     revalidatePath("/feed.xml");
     revalidatePostListCaches();
@@ -158,6 +151,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
     const tagsPayload = tags !== undefined ? await buildPostTagsPayload(tags, { reset: true }) : undefined;
 
+    const before = await readDetailCacheSnapshot();
     const post = await prisma.post.update({
       where: { id },
       data: {
@@ -182,7 +176,12 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     revalidatePath("/posts");
     revalidatePath("/short-posts");
     revalidatePath("/tags");
-    revalidatePublicPostPaths([existingPost?.slug, existingPost?.subSlug, post.slug, post.subSlug]);
+    await invalidateDetailChanges(
+      before,
+      [id],
+      [],
+      [existingPost?.slug, existingPost?.subSlug, post.slug, post.subSlug]
+    );
     revalidatePath("/sitemap.xml");
     revalidatePath("/feed.xml");
     revalidatePostListCaches();

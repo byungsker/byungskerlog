@@ -35,6 +35,7 @@ function createPatchRequest(body: object): NextRequest {
 describe("PATCH /api/posts/[id]", () => {
   beforeEach(() => {
     resetPrismaMocks();
+    mockPrisma.post.findMany.mockResolvedValue([]);
     mockGetAuthUser.mockReset();
     mockIsAuthorizedAdmin.mockReset();
     mockRevalidatePath.mockReset();
