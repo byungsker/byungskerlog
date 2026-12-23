@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { PostDetailLoader } from "@/components/post/PostDetailLoader";
 import { siteConfig, siteTitle } from "@/lib/site-config";
 import { isPostIndexable } from "@/lib/content-policy";
+import { getCanonicalLongPost } from "@/lib/post-data";
 import { getCanonicalPostSlug } from "@/lib/public-post-policy";
 
 export const revalidate = 3600;
@@ -111,6 +112,12 @@ export default async function PostPage({ params }: { params: Promise<{ slug: str
     permanentRedirect(`/posts/${canonicalSlug}`);
   }
 
+  const canonicalPost = await getCanonicalLongPost(decodedSlug);
+  if (canonicalPost) {
+    return <PostDetailLoader slug={slug} post={canonicalPost} isFromShort={false} />;
+  }
+
+  // Only resolve lightweight redirect targets when the exact published LONG lookup misses.
   const post = await prisma.post.findFirst({
     where: {
       published: true,
@@ -119,14 +126,18 @@ export default async function PostPage({ params }: { params: Promise<{ slug: str
     select: { slug: true, type: true },
   });
 
-  if (post) {
-    if (post.type === "SHORT") {
-      permanentRedirect(`/short/${post.slug}`);
-    }
-    if (post.slug !== decodedSlug) {
-      permanentRedirect(`/posts/${post.slug}`);
-    }
+  if (!post) {
+    notFound();
   }
+
+  if (post.type === "SHORT") {
+    permanentRedirect(`/short/${post.slug}`);
+  }
+  if (post.slug !== decodedSlug) {
+    permanentRedirect(`/posts/${post.slug}`);
+  }
+
+  // A concurrent publish/type change may have happened between the two queries.
 
   return <PostDetailLoader slug={slug} isFromShort={false} />;
 }

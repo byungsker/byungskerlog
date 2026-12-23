@@ -1,15 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { readDetailCacheSnapshot, invalidateDetailChanges } from "@/lib/detail-cache";
 import { revalidatePath } from "next/cache";
 import { getAuthUser } from "@/lib/auth";
 import { revalidatePostListCaches } from "@/lib/post-cache";
 
 const SUB_SLUG_REGEX = /^[a-z0-9-]+$/;
 
-export async function PATCH(
-  request: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const user = await getAuthUser();
     if (!user) {
@@ -21,33 +19,21 @@ export async function PATCH(
     const { subSlug } = body;
 
     if (!subSlug || typeof subSlug !== "string") {
-      return NextResponse.json(
-        { error: "subSlug is required" },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "subSlug is required" }, { status: 400 });
     }
 
     const trimmedSubSlug = subSlug.trim().toLowerCase();
 
     if (!SUB_SLUG_REGEX.test(trimmedSubSlug)) {
-      return NextResponse.json(
-        { error: "영문 소문자, 숫자, 하이픈(-)만 사용할 수 있습니다." },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "영문 소문자, 숫자, 하이픈(-)만 사용할 수 있습니다." }, { status: 400 });
     }
 
     if (trimmedSubSlug.startsWith("-") || trimmedSubSlug.endsWith("-")) {
-      return NextResponse.json(
-        { error: "하이픈으로 시작하거나 끝날 수 없습니다." },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "하이픈으로 시작하거나 끝날 수 없습니다." }, { status: 400 });
     }
 
     if (trimmedSubSlug.includes("--")) {
-      return NextResponse.json(
-        { error: "연속된 하이픈은 사용할 수 없습니다." },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "연속된 하이픈은 사용할 수 없습니다." }, { status: 400 });
     }
 
     const existingPost = await prisma.post.findUnique({
@@ -71,12 +57,10 @@ export async function PATCH(
     });
 
     if (conflicting) {
-      return NextResponse.json(
-        { error: "이미 사용 중인 URL입니다." },
-        { status: 409 }
-      );
+      return NextResponse.json({ error: "이미 사용 중인 URL입니다." }, { status: 409 });
     }
 
+    const before = await readDetailCacheSnapshot();
     const updatedPost = await prisma.post.update({
       where: { id },
       data: { subSlug: trimmedSubSlug },
@@ -84,10 +68,7 @@ export async function PATCH(
 
     revalidatePath("/");
     revalidatePath("/posts");
-    for (const slug of new Set([existingPost.slug, existingPost.subSlug, trimmedSubSlug].filter(Boolean))) {
-      revalidatePath(`/posts/${slug}`);
-      revalidatePath(`/short/${slug}`);
-    }
+    await invalidateDetailChanges(before, [id], [], [existingPost.slug, existingPost.subSlug, trimmedSubSlug]);
     revalidatePath("/sitemap.xml");
     revalidatePath("/feed.xml");
     revalidatePostListCaches();
@@ -98,9 +79,6 @@ export async function PATCH(
     });
   } catch (error) {
     console.error("Error updating sub slug:", error);
-    return NextResponse.json(
-      { error: "Failed to update sub slug" },
-      { status: 500 }
-    );
+    return NextResponse.json({ error: "Failed to update sub slug" }, { status: 500 });
   }
 }

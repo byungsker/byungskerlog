@@ -113,5 +113,5 @@ export default async function ShortPostPage({ params }: { params: Promise<{ slug
     notFound();
   }
 
-  return <PostDetailLoader slug={slug} isFromShort={true} />;
+  return <PostDetailLoader slug={slug} post={post} isFromShort={true} />;
 }

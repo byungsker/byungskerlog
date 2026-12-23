@@ -27,6 +27,7 @@ const mockRevalidatePath = vi.mocked(revalidatePath);
 describe("POST /api/posts/bulk", () => {
   beforeEach(() => {
     resetPrismaMocks();
+    mockPrisma.post.findMany.mockResolvedValue([]);
     mockGetAuthUser.mockReset();
     mockIsAuthorizedAdmin.mockReset();
     mockRevalidatePath.mockReset();

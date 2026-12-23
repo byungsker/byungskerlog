@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readDetailCacheSnapshot, invalidateDetailChanges } from "@/lib/detail-cache";
 import { prisma } from "@/lib/prisma";
 import { getAuthUser } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api/errors";
@@ -14,6 +15,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const body = await request.json();
     const { name, description } = body;
 
+    const before = await readDetailCacheSnapshot();
     const series = await prisma.series.update({
       where: { id },
       data: {
@@ -22,6 +24,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       },
     });
 
+    await invalidateDetailChanges(before, [], [id]);
     return NextResponse.json(series);
   } catch (error) {
     if (error && typeof error === "object" && "code" in error && error.code === "P2025") {
@@ -40,10 +43,12 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
 
     const { id } = await params;
 
+    const before = await readDetailCacheSnapshot();
     await prisma.series.delete({
       where: { id },
     });
 
+    await invalidateDetailChanges(before, [], [id]);
     return NextResponse.json({ success: true });
   } catch (error) {
     if (error && typeof error === "object" && "code" in error && error.code === "P2025") {

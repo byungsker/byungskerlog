@@ -34,6 +34,7 @@ const routeParams = { params: Promise.resolve({ id: "post-1" }) };
 describe("PATCH /api/posts/[id]", () => {
   beforeEach(() => {
     resetPrismaMocks();
+    mockPrisma.post.findMany.mockResolvedValue([]);
     mockGetAuthUser.mockReset();
     mockGetAuthUser.mockResolvedValue({ id: "user-1" } as Awaited<ReturnType<typeof getAuthUser>>);
   });

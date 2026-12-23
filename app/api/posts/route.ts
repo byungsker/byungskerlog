@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { readDetailCacheSnapshot, invalidateDetailChanges } from "@/lib/detail-cache";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { revalidatePostListCaches } from "@/lib/post-cache";
@@ -66,6 +67,7 @@ export async function POST(request: NextRequest) {
     const slug = await generateUniqueSlug(requestedSlug);
     const tagsPayload = await buildPostTagsPayload(tags);
 
+    const before = await readDetailCacheSnapshot();
     const post = await prisma.post.create({
       data: {
         title,
@@ -82,43 +84,48 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    if (type === "LONG" && createShortPost && shortPostContent) {
-      const shortSlug = await generateUniqueSlug(shortPostSlug || `${slug}-short`);
-      const shortExcerpt = shortPostContent
-        .replace(/[#*`\[\]()>\-]/g, "")
-        .replace(/\n+/g, " ")
-        .trim()
-        .substring(0, 200);
+    const changedIds = [post.id];
+    const changedSlugs = [slug];
+    try {
+      if (type === "LONG" && createShortPost && shortPostContent) {
+        const shortSlug = await generateUniqueSlug(shortPostSlug || `${slug}-short`);
+        const shortExcerpt = shortPostContent
+          .replace(/[#*`\[\]()>\-]/g, "")
+          .replace(/\n+/g, " ")
+          .trim()
+          .substring(0, 200);
 
-      const shortPost = await prisma.post.create({
-        data: {
-          title,
-          slug: shortSlug,
-          excerpt: shortExcerpt || null,
-          content: shortPostContent,
-          tags: tagsPayload,
-          type: "SHORT",
-          published: true,
-          thumbnail: thumbnail || null,
-          series: seriesId ? { connect: { id: seriesId } } : undefined,
-          linkedinContent: linkedinContent || null,
-          threadsContent: threadsContent || [],
-        },
-      });
+        const shortPost = await prisma.post.create({
+          data: {
+            title,
+            slug: shortSlug,
+            excerpt: shortExcerpt || null,
+            content: shortPostContent,
+            tags: tagsPayload,
+            type: "SHORT",
+            published: true,
+            thumbnail: thumbnail || null,
+            series: seriesId ? { connect: { id: seriesId } } : undefined,
+            linkedinContent: linkedinContent || null,
+            threadsContent: threadsContent || [],
+          },
+        });
 
-      await prisma.post.update({
-        where: { id: post.id },
-        data: { linkedShortPostId: shortPost.id },
-      });
-
-      revalidatePath(`/short/${shortSlug}`);
+        changedIds.push(shortPost.id);
+        changedSlugs.push(shortSlug);
+        await prisma.post.update({
+          where: { id: post.id },
+          data: { linkedShortPostId: shortPost.id },
+        });
+      }
+    } finally {
+      await invalidateDetailChanges(before, changedIds, [], changedSlugs);
     }
 
     revalidatePath("/");
     revalidatePath("/posts");
     revalidatePath("/short-posts");
     revalidatePath("/tags");
-    revalidatePath(`/posts/${slug}`);
     revalidatePath("/sitemap.xml");
     revalidatePath("/feed.xml");
     revalidatePostListCaches();

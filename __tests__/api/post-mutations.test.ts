@@ -36,6 +36,7 @@ function nonAdminUser() {
 describe("게시글 변경 권한", () => {
   beforeEach(() => {
     resetPrismaMocks();
+    mockPrisma.post.findMany.mockResolvedValue([]);
     mockGetAuthUser.mockReset();
     mockIsAuthorizedAdmin.mockReset();
     mockRevalidatePath.mockReset();
