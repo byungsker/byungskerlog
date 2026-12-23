@@ -89,7 +89,7 @@ export function TagsPageClient({ initialTags }: TagsPageClientProps) {
           ) : (
             <div className="grid gap-6">
               {filteredPosts?.map((post: PostPreview) => (
-                <Link key={post.id} href={`/posts/${post.slug}`} className="group">
+                <Link key={post.id} href={`/posts/${post.slug}`} prefetch={false} className="group">
                   <Card className="transition-colors hover:border-primary">
                     <CardHeader>
                       <div className="flex items-center justify-between mb-2">

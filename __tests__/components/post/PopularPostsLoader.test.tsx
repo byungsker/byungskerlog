@@ -23,7 +23,8 @@ const popularPostsMock = vi.hoisted(() =>
 );
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
-vi.mock("next/cache", () => ({ unstable_cache: (callback: () => unknown) => callback }));
+const cacheRegistration = vi.hoisted(() => vi.fn((callback: () => unknown) => callback));
+vi.mock("next/cache", () => ({ unstable_cache: cacheRegistration }));
 vi.mock("@/components/post/PopularPosts", () => ({ PopularPosts: popularPostsMock }));
 
 describe("PopularPostsLoader", () => {
@@ -31,6 +32,13 @@ describe("PopularPostsLoader", () => {
     mockPrisma.post.findMany.mockReset();
     mockPrisma.$queryRaw.mockReset();
     popularPostsMock.mockClear();
+  });
+
+  it("인기 글은 게시글 변경 또는 한 시간 주기로 갱신한다", () => {
+    expect(cacheRegistration).toHaveBeenCalledWith(expect.any(Function), ["home-historical-popular-posts"], {
+      revalidate: 3600,
+      tags: ["posts"],
+    });
   });
 
   it("비 UTC 환경에서도 기준선의 편집 날짜를 유지한다", () => {

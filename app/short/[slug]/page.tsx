@@ -1,9 +1,9 @@
-import { prisma } from "@/lib/prisma";
 import { notFound, permanentRedirect } from "next/navigation";
 import type { Metadata } from "next";
 import { PostDetailLoader } from "@/components/post/PostDetailLoader";
-import { getPost } from "@/lib/post-data";
+import { getPost, getPublishedPostRedirectTarget } from "@/lib/post-data";
 import { siteConfig, siteTitle } from "@/lib/site-config";
+import { getPostOpenGraphImageUrl } from "@/lib/post-open-graph-url";
 import { isPostIndexable } from "@/lib/content-policy";
 
 export const revalidate = 3600;
@@ -20,32 +20,20 @@ export async function generateStaticParams() {
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const decodedSlug = decodeURIComponent(slug);
-  const postData = await prisma.post.findFirst({
-    where: {
-      published: true,
-      OR: [{ slug: decodedSlug }, { subSlug: decodedSlug }],
-    },
-    include: {
-      tags: { select: { name: true } },
-    },
-  });
-
-  if (!postData) {
-    notFound();
-  }
-
-  if (postData.slug !== decodedSlug) {
+  const target = await getPublishedPostRedirectTarget(decodedSlug);
+  if (target && target.slug !== decodedSlug) {
     return {
       robots: { index: false, follow: true },
-      alternates: { canonical: `${siteUrl}/short/${postData.slug}` },
+      alternates: { canonical: `${siteUrl}/short/${target.slug}` },
     };
   }
 
-  const isThin = !isPostIndexable("SHORT", postData.content);
+  const post = await getPost(slug);
+  if (!post || post.type !== "SHORT") notFound();
+  const isThin = !isPostIndexable("SHORT", post.content);
 
-  const post = { ...postData, tags: postData.tags.map((t) => t.name) };
   const canonicalUrl = `${siteUrl}/short/${post.slug}`;
-  const ogImageUrl = `${siteUrl}/short/${encodeURIComponent(post.slug)}/opengraph-image`;
+  const ogImageUrl = getPostOpenGraphImageUrl("SHORT", post);
   const description = post.excerpt || post.content.replace(/[#*`\n]/g, "").substring(0, 200) + "...";
 
   return {
@@ -91,13 +79,7 @@ export default async function ShortPostPage({ params }: { params: Promise<{ slug
   const { slug } = await params;
   const decodedSlug = decodeURIComponent(slug);
 
-  const baseMatch = await prisma.post.findFirst({
-    where: {
-      published: true,
-      OR: [{ slug: decodedSlug }, { subSlug: decodedSlug }],
-    },
-    select: { slug: true, type: true },
-  });
+  const baseMatch = await getPublishedPostRedirectTarget(decodedSlug);
 
   if (baseMatch && baseMatch.slug !== decodedSlug) {
     permanentRedirect(`/short/${baseMatch.slug}`);

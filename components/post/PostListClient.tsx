@@ -115,6 +115,7 @@ export function PostListClient({ initialData }: PostListClientProps) {
             <div key={post.id} className={`relative ${post.type !== "SHORT" ? "h-full" : ""}`}>
               <Link
                 href={post.type === "SHORT" ? `/short/${post.slug}` : `/posts/${post.slug}`}
+                prefetch={false}
                 className={`block group ${post.type !== "SHORT" ? "h-full" : ""}`}
               >
                 <Card
@@ -240,7 +241,7 @@ export function PostListClient({ initialData }: PostListClientProps) {
 
             return (
               <article key={post.id} className="post-item relative">
-                <Link href={postUrl} className="group block py-6">
+                <Link href={postUrl} prefetch={false} className="group block py-6">
                   <div className="post-item-inner flex gap-4 sm:gap-6">
                     <div className="post-item-content flex-1 min-w-0 flex flex-col">
                       <div className="post-item-badges flex gap-1.5 mb-2">

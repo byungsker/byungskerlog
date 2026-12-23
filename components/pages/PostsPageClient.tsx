@@ -61,7 +61,7 @@ export function PostsPageClient({ initialData, currentPage }: PostsPageClientPro
 
           return (
             <article key={post.id} className="post-item relative">
-              <Link href={`/posts/${post.slug}`} className="group block py-6" onClick={handleLinkClick}>
+              <Link href={`/posts/${post.slug}`} prefetch={false} className="group block py-6" onClick={handleLinkClick}>
                 <div className="post-item-inner flex gap-4 sm:gap-6">
                   {/* Content */}
                   <div className="post-item-content flex-1 min-w-0 flex flex-col">

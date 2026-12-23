@@ -113,7 +113,7 @@ export default async function SeriesDetailPage({ params }: SeriesDetailPageProps
         ) : (
           <section className="series-posts-list space-y-4">
             {series.posts.map((post, index) => (
-              <Link key={post.id} href={`/posts/${post.slug}`} className="block group">
+              <Link key={post.id} href={`/posts/${post.slug}`} prefetch={false} className="block group">
                 <Card className="series-post-card overflow-hidden border-border/40 bg-card/50 hover:bg-card hover:shadow-md transition-all duration-300 group-hover:border-primary/50">
                   <div className="flex flex-col sm:flex-row">
                     <div className="series-post-thumbnail relative w-full sm:w-48 h-32 sm:h-auto overflow-hidden bg-muted shrink-0">
