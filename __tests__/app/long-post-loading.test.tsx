@@ -128,6 +128,14 @@ describe("긴 글의 정식 URL 조회 최적화", () => {
     expect(mockPrisma.post.findFirst).not.toHaveBeenCalled();
   });
 
+  it("별칭 메타데이터도 가벼운 조회로 canonical과 noindex를 유지한다", async () => {
+    const metadata = await generateMetadata(params("old-alias"));
+    expect(metadata.alternates?.canonical).toBe("https://blog.byungsker.com/posts/long-example");
+    expect(metadata.robots).toEqual({ index: false, follow: true });
+    expect(lookupReads()).toHaveLength(2);
+    expect(lookupReads()[1][0].select).toEqual({ slug: true, type: true });
+  });
+
   it("메타데이터의 canonical과 제목, 조회를 유지한다", async () => {
     const metadata = await generateMetadata(params(post.slug));
     expect(metadata.alternates?.canonical).toBe("https://blog.byungsker.com/posts/long-example");

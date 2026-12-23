@@ -207,6 +207,7 @@ export function PostDetail({
                           <li key={seriesPost.slug}>
                             <Link
                               href={`${basePath}/${seriesPost.slug}`}
+                              prefetch={false}
                               className={`series-item flex items-center gap-3 py-2 px-3 rounded-md transition-colors ${
                                 seriesPost.slug === post.slug
                                   ? "bg-primary/10 text-primary font-medium"
@@ -310,7 +311,7 @@ export function PostDetail({
                   <h2 className="text-2xl font-bold mb-6">연관 글</h2>
                   <div className="grid grid-cols-1 gap-4">
                     {relatedPosts.map((relatedPost) => (
-                      <Link key={relatedPost.slug} href={`${basePath}/${relatedPost.slug}`} className="group">
+                      <Link key={relatedPost.slug} href={`${basePath}/${relatedPost.slug}`} prefetch={false} className="group">
                         <Card className="transition-colors hover:border-primary">
                           <CardHeader>
                             <CardTitle className="text-lg group-hover:text-primary transition-colors">

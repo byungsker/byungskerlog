@@ -31,6 +31,7 @@ export function PopularPosts({ posts }: PopularPostsProps) {
           <li key={post.id} className="popular-posts-item bg-background">
             <Link
               href={post.href}
+              prefetch={false}
               className="popular-posts-link group flex min-h-35 flex-col justify-between p-4 transition-colors hover:bg-muted/60 sm:p-5"
             >
               <div className="popular-posts-main flex gap-4">

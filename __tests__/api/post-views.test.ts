@@ -40,7 +40,7 @@ describe("POST /api/posts-by-slug/[slug]/views", () => {
     });
   });
 
-  it("조회 기록에 성공하면 인기 글 캐시를 무효화한다", async () => {
+  it("조회 기록에 성공해도 콘텐츠 목록 캐시를 무효화하지 않는다", async () => {
     mockPrisma.post.findUnique.mockResolvedValue({ id: "post-1" });
     mockPrisma.postView.create.mockResolvedValue({ id: "view-1" });
 
@@ -58,7 +58,7 @@ describe("POST /api/posts-by-slug/[slug]/views", () => {
         userAgent: "unknown",
       },
     });
-    expect(mockRevalidatePostListCaches).toHaveBeenCalledTimes(1);
+    expect(mockRevalidatePostListCaches).not.toHaveBeenCalled();
     const storedVisitorId = mockPrisma.postView.create.mock.calls[0][0].data.visitorId;
     expect(response.headers.get("set-cookie")).toContain(`${VISITOR_ID_COOKIE}=${storedVisitorId}`);
   });
@@ -87,7 +87,7 @@ describe("POST /api/posts-by-slug/[slug]/views", () => {
     });
   });
 
-  it("조회 기록 저장에 실패하면 인기 글 캐시를 무효화하지 않는다", async () => {
+  it("조회 기록 저장에 실패해도 콘텐츠 목록 캐시를 무효화하지 않는다", async () => {
     mockPrisma.post.findUnique.mockResolvedValue({ id: "post-1" });
     mockPrisma.postView.create.mockRejectedValue(new Error("Database unavailable"));
 
@@ -100,28 +100,19 @@ describe("POST /api/posts-by-slug/[slug]/views", () => {
     expect(mockRevalidatePostListCaches).not.toHaveBeenCalled();
   });
 
-  it("캐시 무효화에 실패해도 저장된 조회 기록은 201으로 응답하고 다시 저장하지 않는다", async () => {
-    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  it("반복 조회를 저장하되 콘텐츠 목록을 다시 계산시키지 않는다", async () => {
     mockPrisma.post.findUnique.mockResolvedValue({ id: "post-1" });
     mockPrisma.postView.create.mockResolvedValue({ id: "view-1" });
-    mockRevalidatePostListCaches.mockImplementation(() => {
-      throw new Error("Cache unavailable");
-    });
 
-    const response = await POST(
-      new NextRequest("http://localhost:3000/api/posts-by-slug/popular-post/views", { method: "POST" }),
-      params
-    );
-
-    expect(response.status).toBe(201);
-    expect(mockPrisma.postView.create).toHaveBeenCalledTimes(1);
-    expect(mockRevalidatePostListCaches).toHaveBeenCalledTimes(1);
-    expect(consoleError).toHaveBeenCalledWith(
-      "Failed to invalidate post list caches after recording view:",
-      expect.any(Error)
-    );
-
-    consoleError.mockRestore();
+    for (let index = 0; index < 5; index++) {
+      const response = await POST(
+        new NextRequest("http://localhost:3000/api/posts-by-slug/popular-post/views", { method: "POST" }),
+        params
+      );
+      expect(response.status).toBe(201);
+    }
+    expect(mockPrisma.postView.create).toHaveBeenCalledTimes(5);
+    expect(mockRevalidatePostListCaches).not.toHaveBeenCalled();
   });
 
   it("조회 rate limit을 초과하면 DB 조회 전에 429를 반환한다", async () => {

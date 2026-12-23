@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { revalidatePostListCaches } from "@/lib/post-cache";
 import { resolveVisitorId, setVisitorIdCookie } from "@/lib/analytics/visitor-identity";
 import { API_RATE_LIMITS } from "@/lib/api/security-policy";
 import { checkRequestRateLimit, rateLimitExceededResponse, setRateLimitHeaders } from "@/lib/rate-limit";
@@ -39,12 +38,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       },
     });
 
-    try {
-      revalidatePostListCaches();
-    } catch (error) {
-      console.error("Failed to invalidate post list caches after recording view:", error);
-    }
-
+    // Views are recorded immediately. The home ranking has its own one-hour
+    // cache lifetime; a view does not change the published content lists.
     const response = NextResponse.json({ success: true }, { status: 201 });
     setRateLimitHeaders(response, rateLimit, API_RATE_LIMITS.views.limit);
     setVisitorIdCookie(response, cookieValue);

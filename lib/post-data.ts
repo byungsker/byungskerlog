@@ -1,3 +1,4 @@
+import { cache } from "react";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getPublicPostSlugFilter } from "@/lib/public-post-policy";
@@ -24,14 +25,22 @@ async function getPostMatching(where: Prisma.PostWhereInput) {
   };
 }
 
-export async function getPost(slug: string) {
+export const getPost = cache(async (slug: string) => {
   const decodedSlug = decodeURIComponent(slug);
   return getPostMatching({ OR: [{ slug: decodedSlug }, { subSlug: decodedSlug }] });
-}
+});
 
-export async function getCanonicalLongPost(decodedSlug: string) {
+export const getCanonicalLongPost = cache(async (decodedSlug: string) => {
   return getPostMatching({ slug: decodedSlug, type: "LONG" });
-}
+});
+
+// Request-local only: metadata and the page can share the lightweight redirect lookup.
+export const getPublishedPostRedirectTarget = cache(async (decodedSlug: string) =>
+  prisma.post.findFirst({
+    where: { published: true, OR: [{ slug: decodedSlug }, { subSlug: decodedSlug }] },
+    select: { slug: true, type: true },
+  })
+);
 
 export async function getSeriesPosts(seriesId: string | null) {
   if (!seriesId) return [];

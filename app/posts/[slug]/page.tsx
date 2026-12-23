@@ -1,10 +1,10 @@
-import { prisma } from "@/lib/prisma";
 import { notFound, permanentRedirect } from "next/navigation";
 import type { Metadata } from "next";
 import { PostDetailLoader } from "@/components/post/PostDetailLoader";
 import { siteConfig, siteTitle } from "@/lib/site-config";
+import { getPostOpenGraphImageUrl } from "@/lib/post-open-graph-url";
 import { isPostIndexable } from "@/lib/content-policy";
-import { getCanonicalLongPost } from "@/lib/post-data";
+import { getCanonicalLongPost, getPost, getPublishedPostRedirectTarget } from "@/lib/post-data";
 import { getCanonicalPostSlug } from "@/lib/public-post-policy";
 
 export const revalidate = 3600;
@@ -30,37 +30,26 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     };
   }
 
-  const postData = await prisma.post.findFirst({
-    where: {
-      published: true,
-      OR: [{ slug: decodedSlug }, { subSlug: decodedSlug }],
-    },
-    include: {
-      tags: { select: { name: true } },
-    },
-  });
+  let post = await getCanonicalLongPost(decodedSlug);
+  if (!post) {
+    const target = await getPublishedPostRedirectTarget(decodedSlug);
+    if (!target) notFound();
 
-  if (!postData) {
-    notFound();
+    if (target.type === "SHORT" || target.slug !== decodedSlug) {
+      const section = target.type === "SHORT" ? "short" : "posts";
+      return {
+        robots: { index: false, follow: true },
+        alternates: { canonical: `${siteUrl}/${section}/${target.slug}` },
+      };
+    }
+
+    // Preserve the fallback for a concurrent publication/type change.
+    post = await getPost(slug);
+    if (!post || post.type !== "LONG" || post.slug !== decodedSlug) notFound();
   }
 
-  if (postData.type === "SHORT") {
-    return {
-      robots: { index: false, follow: true },
-      alternates: { canonical: `${siteUrl}/short/${postData.slug}` },
-    };
-  }
-
-  if (postData.slug !== decodedSlug) {
-    return {
-      robots: { index: false, follow: true },
-      alternates: { canonical: `${siteUrl}/posts/${postData.slug}` },
-    };
-  }
-
-  const post = { ...postData, tags: postData.tags.map((t) => t.name) };
   const canonicalUrl = `${siteUrl}/posts/${post.slug}`;
-  const ogImageUrl = `${siteUrl}/posts/${encodeURIComponent(post.slug)}/opengraph-image`;
+  const ogImageUrl = getPostOpenGraphImageUrl("LONG", post);
   const description = post.excerpt || post.content.replace(/[#*`\n]/g, "").substring(0, 200) + "...";
   const isThin = !isPostIndexable("LONG", post.content);
 
@@ -118,13 +107,7 @@ export default async function PostPage({ params }: { params: Promise<{ slug: str
   }
 
   // Only resolve lightweight redirect targets when the exact published LONG lookup misses.
-  const post = await prisma.post.findFirst({
-    where: {
-      published: true,
-      OR: [{ slug: decodedSlug }, { subSlug: decodedSlug }],
-    },
-    select: { slug: true, type: true },
-  });
+  const post = await getPublishedPostRedirectTarget(decodedSlug);
 
   if (!post) {
     notFound();

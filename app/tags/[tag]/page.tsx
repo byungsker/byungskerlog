@@ -114,6 +114,7 @@ async function TagPageContent({ tag }: { tag: string }) {
         <Link
           key={post.id}
           href={post.type === "SHORT" ? `/short/${post.slug}` : `/posts/${post.slug}`}
+          prefetch={false}
           className="group"
         >
           <Card className="transition-colors hover:border-primary">

@@ -66,6 +66,7 @@ export function ShortPostsPageClient({ initialData, currentPage }: ShortPostsPag
           <li key={post.id} className="short-post-item group">
             <Link
               href={`/short/${post.slug}`}
+              prefetch={false}
               className="short-post-link block py-4 hover:bg-muted/50 -mx-2 px-2 rounded-lg transition-colors"
               onClick={handleLinkClick}
             >

@@ -15,7 +15,7 @@ vi.mock("next/navigation", () => ({
   },
 }));
 
-import ShortPostPage from "@/app/short/[slug]/page";
+import ShortPostPage, { generateMetadata } from "@/app/short/[slug]/page";
 import { PostDetailLoader } from "@/components/post/PostDetailLoader";
 
 const post = {
@@ -77,6 +77,13 @@ describe("짧은 글 라우트의 상세 데이터 재사용", () => {
     await expect(ShortPostPage({ params: Promise.resolve({ slug: "old-alias" }) })).rejects.toThrow(
       `redirect:/short/${post.slug}`
     );
+    expect(fullPostReads()).toHaveLength(0);
+  });
+
+  it("별칭 메타데이터도 본문 없이 정식 SHORT canonical을 반환한다", async () => {
+    const metadata = await generateMetadata({ params: Promise.resolve({ slug: "old-alias" }) });
+    expect(metadata.alternates?.canonical).toBe(`https://blog.byungsker.com/short/${post.slug}`);
+    expect(metadata.robots).toEqual({ index: false, follow: true });
     expect(fullPostReads()).toHaveLength(0);
   });
 
