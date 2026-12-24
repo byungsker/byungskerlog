@@ -1,5 +1,7 @@
 # Comment System Recovery Guide
 
+> **보관 안내:** 이 문서는 과거 Prisma 기반 댓글 테이블 복구용입니다. 현재 블로그는 Firebase와 Giscus를 사용하며, 이 문서의 Prisma migration 절차를 앱 DB 복구에 실행하지 않습니다.
+
 ## 개요
 
 자체 구현 댓글 시스템에서 Giscus로 마이그레이션하였습니다.

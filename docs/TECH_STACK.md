@@ -10,19 +10,13 @@
 
 ---
 
-## 2. 데이터베이스 & ORM
+## 2. 데이터베이스
 
 | 기술 | 용도 | 사용 방식 |
 |------|------|-----------|
-| **Neon PostgreSQL** | 서버리스 PostgreSQL | Pooled + Direct 연결 지원 |
-| **Prisma** | ORM | 스키마 정의, 마이그레이션, 타입 안전한 쿼리 |
+| **Cloud Firestore Standard** | 앱 데이터 저장 | Firebase Admin SDK로 서버에서 읽기·쓰기 |
 
-**모델 구조**:
-- `Post`: 블로그 포스트 (LONG/SHORT 타입 구분)
-- `Series`: 시리즈 그룹핑
-- `PostView`: 조회수 추적 (IP, UserAgent 기록)
-- `Page`: 정적 페이지 (About 등)
-- `Draft`: 임시 저장 글
+게시물, 시리즈, 태그, 초안, 페이지, 조회·읽기 분석과 관리자 콘텐츠를 Firestore에 저장합니다. 앱 runtime과 App Hosting build는 Neon 연결을 사용하지 않습니다. 과거 데이터 이관 및 비교 도구는 `lib/firebase-firestore-poc/`에 남아 있습니다.
 
 ---
 
@@ -155,7 +149,9 @@
 
 | 플랫폼 | 용도 |
 |--------|------|
-| **Vercel** | 호스팅, CI/CD, Preview Deployments |
+| **Firebase App Hosting** | Next.js 호스팅과 rollout |
+
+현재 Firebase backend는 `asia-east1`의 migration staging입니다. 운영 도메인과 production 배포는 아직 전환하지 않았습니다.
 
 ---
 
@@ -180,15 +176,15 @@
 ┌────────────────────────────┼────────────────────────────────┐
 │                        서버/API                              │
 │  ┌─────────┐  ┌─────────┐  ┌─────────┐  ┌─────────────────┐│
-│  │ Firebase│  │ Prisma  │  │ Firebase│  │ API Routes      ││
-│  │ Auth    │  │ ORM     │  │ Storage │  │ /api/*          ││
-│  └────┬────┘  └────┬────┘  └────┬────┘  └────────┬────────┘│
-└───────┼────────────┼────────────┼────────────────┼──────────┘
-        │            │            │                │
-        ▼            ▼            ▼                ▼
+│  │ Firebase│  │ Firestore│  │ Firebase│  │ API Routes      ││
+│  │ Auth    │  │ Admin SDK│  │ Storage │  │ /api/*          ││
+│  └────┬────┘  └────┬─────┘  └────┬────┘  └────────┬────────┘│
+└───────┼────────────┼─────────────┼────────────────┼──────────┘
+        │            │             │                │
+        ▼            ▼             ▼                ▼
 ┌─────────────┐ ┌─────────────┐ ┌─────────────┐ ┌─────────────┐
-│ Firebase    │ │    Neon     │ │  Firebase   │ │   Giscus    │
-│    Auth     │ │ PostgreSQL  │ │  Storage    │ │  (GitHub)   │
+│ Firebase    │ │ Cloud       │ │  Firebase   │ │   Giscus    │
+│    Auth     │ │ Firestore   │ │  Storage    │ │  (GitHub)   │
 └─────────────┘ └─────────────┘ └─────────────┘ └─────────────┘
 ```
 

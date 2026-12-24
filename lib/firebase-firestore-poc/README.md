@@ -1,5 +1,7 @@
 # Firestore 이관 검증 PoC
 
+> **이관 기록:** 아래 내용은 Neon에서 Firestore로 전환할 때 수행한 POC 단계와 당시 dual-write 설정을 기록합니다. 현재 앱 runtime과 App Hosting build는 Firestore를 사용하며, 이 문서의 당시 backend 기본값 설명은 현행 설정이 아닙니다.
+
 이 PoC는 Prisma/Neon 데이터를 Firestore Emulator에서 검증하고, 승인된 Firebase staging project로 Production snapshot을 한 번 복사할 수 있다. Emulator 검증에서는 각 model의 문서 수와 전체 field digest를 비교한 뒤 관계 조회, 기본값, unique slug, view distinct 집계, reading session upsert, cascade delete를 확인한다.
 
 Emulator 검증 경로는 실제 Firebase Firestore에 쓰지 않는다. 기본 source는 `.env.local`의 개발 Neon endpoint다. 운영 Neon을 Emulator에서 검증할 때는 `FIRESTORE_POC_SOURCE=production`과 운영 `DATABASE_URL`을 프로세스 환경으로 명시해야 한다. 두 모드 모두 허용된 Neon endpoint만 읽고, 연결 값은 로그나 파일에 출력하지 않는다.

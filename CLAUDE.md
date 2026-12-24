@@ -142,7 +142,7 @@ npm run test:coverage # 커버리지 리포트 생성
 # Development server
 npm run dev
 
-# Build (includes Prisma generation and DB push)
+# Build
 npm run build
 
 # Production server
@@ -151,34 +151,15 @@ npm start
 # Linting
 npm run lint
 
-# Prisma commands
-npx prisma generate          # Generate Prisma Client
-npx prisma db push          # Push schema changes to database
-npx prisma studio           # Open Prisma Studio GUI
-
-# Admin account creation
-npm run create-admin        # Generate SQL for creating admin account
 ````
 
 ## Architecture
 
-### Database & ORM
+### Database
 
-- **Prisma**: Located in `prisma/schema.prisma`
-- **Generated Client**: Uses default path at `node_modules/@prisma/client`
-- **Singleton Pattern**: Prisma client is exported from `lib/prisma.ts` to prevent multiple instances in development
-- **Models**:
-  - `Post`: Blog posts with slug-based routing, markdown content, published status
-    - `PostType` enum: `LONG` (일반 포스트) / `SHORT` (짧은 글)
-    - `subSlug`: 검색 최적화를 위한 보조 slug (optional, unique)
-    - `thumbnail`: 썸네일 이미지 URL
-    - `tags`: 태그 배열
-    - `excerpt`: 발췌문
-    - Relations: `series`, `views`
-  - `Series`: 포스트 시리즈 그룹핑 (name, slug, description)
-  - `PostView`: 조회수 추적 (postId, viewedAt, ipAddress, userAgent)
-  - `Page`: 정적 페이지 (About 등) 관리
-  - `Draft`: 임시저장 글 (authorId 기반)
+- **Cloud Firestore Standard**: 게시물, 시리즈, 태그, 초안, 페이지, 분석과 관리자 데이터를 저장합니다.
+- 서버 데이터 접근은 `lib/firebase/`의 Firebase Admin SDK wrapper를 사용합니다.
+- 과거 Prisma schema와 Neon 이관 검증 도구는 `prisma/` 및 `lib/firebase-firestore-poc/`에 보존되어 있습니다. 앱 runtime과 App Hosting build에서는 사용하지 않습니다.
 
 ### 인증 시스템
 
@@ -286,7 +267,7 @@ Firebase Authentication manages sign-in. Verified emails in `lib/auth-allowlist.
 
 ### Important Conventions
 
-- **Prisma Client Import**: Always import from `@/lib/prisma` not directly from generated client
+- **Firestore Access**: 서버 데이터 접근에는 `@/lib/firebase/`의 Firebase Admin SDK wrapper를 사용
 - **Path Alias**: `@/*` maps to project root
 - **Slug Uniqueness**: Post slugs must be unique (enforced by database constraint)
 - **Published Flag**: Only `published: true` posts appear on frontend
@@ -329,7 +310,7 @@ Legacy (deprecated):
 
 Utility modules:
 
-- `prisma.ts`: Prisma client singleton
+- `firebase/`: Firebase Admin SDK 및 Firestore data access
 - `auth.ts`: Authentication utilities
 - `post-data.ts`: Post data fetching functions
 - `excerpt.ts`: Excerpt generation from content
@@ -339,45 +320,21 @@ Utility modules:
 - `utils.ts`: General utilities (cn for classnames)
 - `types.ts` / `types/`: TypeScript type definitions
 
-### Environment Setup
+### 환경 설정
 
-Required environment variables:
+앱 runtime은 Firebase를 사용합니다. Neon 연결 문자열을 App Hosting 또는 production 환경 변수로 설정하지 않습니다.
 
-Database:
+- Firebase Web 설정: `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, `NEXT_PUBLIC_FIREBASE_APP_ID`
+- Storage bucket: `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`
+- Admin SDK project: `FIREBASE_PROJECT_ID`
+- Giscus: `NEXT_PUBLIC_GISCUS_REPO`, `NEXT_PUBLIC_GISCUS_REPO_ID`, `NEXT_PUBLIC_GISCUS_CATEGORY`, `NEXT_PUBLIC_GISCUS_CATEGORY_ID`
+- SEO: `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_ADSENSE_CLIENT_ID` 등 선택 환경 변수
 
-- `DATABASE_URL` - Neon PostgreSQL connection string (pooled)
-- `DATABASE_URL_UNPOOLED` - Direct connection for migrations
+App Hosting은 runtime service account를 사용합니다. 로컬 Admin SDK는 권한을 갖춘 Application Default Credentials를 사용하며 service account key를 저장소에 추가하지 않습니다.
 
-Firebase Authentication:
+### 데이터 저장소
 
-- `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, and `NEXT_PUBLIC_FIREBASE_APP_ID` - Firebase Web app configuration
-- `FIREBASE_PROJECT_ID` - Firebase project used by the Admin SDK
-- App Hosting uses its default service account for Firebase Admin SDK credentials
-
-Giscus Comments:
-
-- `NEXT_PUBLIC_GISCUS_REPO` - GitHub repository (e.g., `byungsker/byungskerlog`)
-- `NEXT_PUBLIC_GISCUS_REPO_ID` - Repository ID (from giscus.app)
-- `NEXT_PUBLIC_GISCUS_CATEGORY` - Discussion category name
-- `NEXT_PUBLIC_GISCUS_CATEGORY_ID` - Category ID (from giscus.app)
-
-Storage:
-
-- `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET` - Firebase Storage default bucket name
-- Uploads use the Firebase Admin SDK and App Hosting service account; no storage token is required
-
-SEO & Analytics:
-
-- `NEXT_PUBLIC_SITE_URL` - Site URL (default: https://byungskerlog.vercel.app)
-- `NEXT_PUBLIC_ADSENSE_CLIENT_ID` - Google AdSense client ID (optional)
-
-### Database Provider
-
-Uses **Neon PostgreSQL** (serverless Postgres):
-
-- Requires both pooled and direct connection URLs
-- Schema changes via `prisma db push` (development)
-- Consider migrations for production (`prisma migrate`)
+Cloud Firestore Standard를 데이터 저장소로 사용합니다. 서버 측 접근은 `lib/firebase/`의 Firebase Admin SDK wrapper로 통일합니다. 기존 Neon 데이터를 이관하고 비교하는 도구는 `lib/firebase-firestore-poc/`에 보존되어 있지만, 앱 runtime과 App Hosting build는 Prisma 또는 Neon을 사용하지 않습니다.
 
 ### Key Dependencies
 
@@ -385,7 +342,6 @@ Core:
 
 - `next` (v16) - React framework
 - `react` (v19) - UI library
-- `prisma` / `@prisma/client` - Database ORM
 - `firebase` - Firebase Authentication Web SDK
 - `firebase-admin` - server-side Authentication and Firestore
 

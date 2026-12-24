@@ -1,5 +1,7 @@
 # Database Migration Rollback Procedure
 
+> **보관 안내:** 아래 절차는 기존 Vercel·Neon 운영 구성을 위한 과거 복구 문서입니다. Firebase staging에는 적용되지 않으며, Neon 연결이나 데이터 복원을 수행하기 전에 현재 운영 상태와 대상 DB를 별도로 검증해야 합니다.
+
 이 문서는 Prisma 마이그레이션 실패 시 롤백 절차를 안내합니다.
 
 ## 🚨 긴급 상황 판단

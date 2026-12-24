@@ -11,226 +11,39 @@ Next.js 16 personal blog with Firebase Authentication and Firestore migration in
 - 제품 변경의 delivery unit은 `web`이다.
 - 보호된 운영 및 PR base branch는 `main`이다.
 - 작업 branch는 Conventional Commit type과 scope를 사용해
-  `<type>(<scope>)/web/<issue>` 형식으로 만든다. 예: `feat(firebase-sql-connect)/web/sql-connect-poc`.
+  `<type>(<scope>)/web/<issue>` 형식으로 만든다. 예: `feat(firebase-firestore)/web/content-migration`.
 - 신규 작업과 PR은 `main`을 대상으로 한다.
-- Production 반영은 검증된 PR과 Preview를 거쳐 `main`에 병합한 뒤,
-  같은 검증 commit을 Vercel에 배포한다. 직전 검증 배포를 rollback 대상으로 보존한다.
+- 현재 운영은 기존 Vercel에 남아 있고 Firebase App Hosting backend는 staging이다.
+- 마이그레이션 완료 후 Production 반영은 검증된 PR과 Preview를 거쳐 `main`에 병합한 뒤,
+  같은 검증 commit을 Firebase App Hosting에 배포한다. cutover 전까지 기존 Vercel 배포를 rollback 대상으로 보존한다.
 
-## Database Environment (CRITICAL)
+## Firebase Runtime (CRITICAL)
 
-This project uses **Neon PostgreSQL** with branch-based development workflow.
+앱 데이터, 관리자 인증, 이미지 업로드는 Firebase를 사용합니다. 현재 검증 project는 `byungskerlog-sql-connect-poc`이며 Firestore Standard와 Storage bucket은 `asia-east1`에 있습니다. App Hosting backend `byungskerlog-staging`은 migration staging입니다.
 
-### Environment Structure
+### Runtime 접근 경계
 
-| Environment     | Neon Branch | Database Endpoint            | Environment File | Usage                    |
-| --------------- | ----------- | ---------------------------- | ---------------- | ------------------------ |
-| **Production**  | `main`      | `ep-old-poetry-a16nvu2i`     | `.env`           | Vercel production, CI/CD |
-| **Development** | `dev`       | `ep-wandering-tree-a11ymokd` | `.env.local`     | Local development        |
+- 앱의 서버 측 데이터 접근은 `lib/firebase/`의 Firebase Admin SDK wrapper를 사용합니다.
+- App Hosting Admin SDK는 backend runtime service account의 Application Default Credentials를 사용합니다.
+- 앱 runtime과 App Hosting build에는 `DATABASE_URL`, Neon secret, Prisma generate를 요구하지 않습니다.
+- `prisma/schema.prisma`와 `lib/firebase-firestore-poc/`는 과거 Neon → Firestore 이관의 source snapshot 및 감사 도구입니다. 새 앱 기능에서 Prisma를 사용하거나 Neon에 쓰지 않습니다.
+- 이관 도구를 다시 실행할 때는 작업 범위와 source/target을 확인하고, 운영 Neon은 명시적인 read-only 검증에서만 접근합니다.
 
-**Key Point:** `.env.local` overrides `.env` during local development (`npm run dev`).
+### 로컬 환경
 
-### Neon Branching Model
+`.env.local`에는 Firebase Web app 공개 설정과 `FIREBASE_PROJECT_ID`를 둘 수 있습니다. Admin SDK는 권한이 있는 로컬 Application Default Credentials를 사용합니다. 서비스 계정 key를 파일에 저장하거나 Git에 추가하지 않습니다.
 
-Neon branches are **copy-on-write** snapshots of your database:
-
-- `main` branch: Production data (live)
-- `dev` branch: Development data (snapshot from main + local changes)
-- Each branch has independent data and schema
-
-**Benefits:**
-
-- ✅ Develop safely without affecting production
-- ✅ Test migrations on real-like data
-- ✅ Instant branch creation (COW snapshot)
-
-### Prisma Migration Strategy (MANDATORY)
-
-This project uses **`prisma migrate`** for all schema changes. **NEVER use `prisma db push` for production.**
-
-| Command                     | Environment   | Purpose                        |
-| --------------------------- | ------------- | ------------------------------ |
-| `npx prisma migrate dev`    | Local dev     | Create and apply migrations    |
-| `npx prisma migrate deploy` | Production/CI | Apply existing migrations only |
-| `npx prisma generate`       | All           | Regenerate Prisma Client       |
-| `npx prisma studio`         | All           | GUI database browser           |
-
-**Why `migrate` over `db push`?**
-
-- ✅ Migration history tracking (`prisma/migrations/`)
-- ✅ Safe rollback capability
-- ✅ Team collaboration (commit migration files)
-- ✅ Prevents accidental data loss
-- ❌ `db push` has NO history, NO rollback, NOT safe for production
-
-### Local Development Workflow
-
-#### 1. Making Schema Changes
+### 주요 명령
 
 ```bash
-# 1. Ensure you're using dev database
-cat .env.local | grep DATABASE_URL  # Should be ep-wandering-tree-a11ymokd
-
-# 2. Edit prisma/schema.prisma
-# ... make your changes ...
-
-# 3. Create migration (generates SQL + applies to dev DB)
-npx prisma migrate dev --name add_user_profile
-
-# 4. Review generated SQL
-cat prisma/migrations/<timestamp>_add_user_profile/migration.sql
-
-# 5. Test the changes
+npm ci
 npm run dev
+npm run build
+npm run test:run
+npx tsc --noEmit
 ```
 
-**CRITICAL:** Migration files are auto-applied to `.env.local` database. NO need to manually load env vars.
-
-#### 2. Viewing Database
-
-```bash
-# Open Prisma Studio (auto-uses .env.local)
-npx prisma studio
-
-# Or use Neon Console
-# https://console.neon.tech → select 'dev' branch
-```
-
-#### 3. Resetting Dev Database (if needed)
-
-```bash
-# WARNING: Deletes all data in dev branch
-npx prisma migrate reset
-
-# Or recreate dev branch from Neon Console
-```
-
-### Production Deployment Workflow
-
-#### Automated (via GitHub Actions)
-
-When you merge a PR with migration changes to `main`:
-
-```
-1. PR includes: prisma/schema.prisma + prisma/migrations/**
-2. GitHub Actions detects migration changes
-3. Runs: npx prisma migrate deploy (on Production DB)
-4. Vercel deployment proceeds
-```
-
-**No manual intervention required** if migrations are committed properly.
-
-#### Manual (emergency only)
-
-```bash
-# Load production DATABASE_URL
-export $(grep -E "^DATABASE_URL=" .env | xargs)
-
-# Check migration status
-npx prisma migrate status
-
-# Apply pending migrations
-npx prisma migrate deploy
-```
-
-### Migration Safety Rules (BLOCKING)
-
-⛔ **NEVER:**
-
-- Use `prisma db push` on production
-- Use `--accept-data-loss` flag
-- Edit migration files after they're committed
-- Skip migration files (always commit them with schema changes)
-- Run `migrate dev` in CI/CD (use `migrate deploy` only)
-
-✅ **ALWAYS:**
-
-- Create migrations with `migrate dev` locally
-- Review generated SQL before committing
-- Test migrations on dev branch first
-- Commit both `schema.prisma` AND `prisma/migrations/` together
-- Use descriptive migration names (`--name add_user_profile`)
-
-### Common Prisma Commands
-
-```bash
-# Local Development (uses .env.local automatically)
-npx prisma migrate dev --name <description>  # Create + apply migration
-npx prisma migrate reset                     # Reset dev DB to initial state
-npx prisma generate                          # Regenerate Prisma Client
-npx prisma studio                            # Open database GUI
-
-# Production/CI (requires DATABASE_URL env var)
-npx prisma migrate deploy   # Apply pending migrations
-npx prisma migrate status   # Check migration status
-
-# Useful utilities
-npx prisma db pull          # Reverse-engineer schema from existing DB
-npx prisma validate         # Validate schema.prisma syntax
-```
-
-### Environment Variable Management
-
-**Local (`.env.local`):**
-
-```bash
-# Development Database (Neon dev branch)
-DATABASE_URL="postgresql://neondb_owner:password@ep-wandering-tree-a11ymokd-pooler.region.aws.neon.tech/neondb?sslmode=require"
-DATABASE_URL_UNPOOLED="postgresql://neondb_owner:password@ep-wandering-tree-a11ymokd.region.aws.neon.tech/neondb?sslmode=require"
-```
-
-**Production (`.env` - DO NOT MODIFY):**
-
-```bash
-# Production Database (Neon main branch)
-DATABASE_URL="postgresql://neondb_owner:password@ep-old-poetry-a16nvu2i-pooler.region.aws.neon.tech/neondb?sslmode=require"
-DATABASE_URL_UNPOOLED="postgresql://neondb_owner:password@ep-old-poetry-a16nvu2i.region.aws.neon.tech/neondb?sslmode=require"
-```
-
-**Vercel Environment Variables:**
-
-- Production: Uses `DATABASE_URL` secret (Neon main branch)
-- Preview: Can use dev branch for PR previews (optional)
-
-### Troubleshooting
-
-#### "Migration already applied" error
-
-```bash
-# Check migration status
-npx prisma migrate status
-
-# Mark migration as applied (if manually run)
-npx prisma migrate resolve --applied <migration_name>
-```
-
-#### Schema drift detected
-
-```bash
-# Compare schema with database
-npx prisma migrate status
-
-# If dev branch has manual changes, reset it
-npx prisma migrate reset
-```
-
-#### Database connection errors
-
-```bash
-# Verify DATABASE_URL
-echo $DATABASE_URL
-
-# For local dev, ensure .env.local exists
-cat .env.local | grep DATABASE_URL
-
-# Test connection
-npx prisma db pull
-```
-
-### References
-
-- [Neon Branching Documentation](https://neon.tech/docs/introduction/branching)
-- [Prisma Migrate Documentation](https://www.prisma.io/docs/concepts/components/prisma-migrate)
-- [Production Deployment Guide](./docs/MIGRATION-GUIDE.md)
+Firestore Security Rules와 Storage Rules는 `firebase.json`에서 지정된 rules 파일을 기준으로 관리합니다. 규칙을 바꿀 때는 emulator 검증 뒤 대상 Firebase project에 배포합니다.
 
 ## Code Style Guidelines
 
@@ -371,13 +184,13 @@ export function usePost(id: string, options: UsePostOptions = {}) {
 | `components/`          | React components               |
 | `hooks/`               | Custom React hooks             |
 | `lib/`                 | Utilities, types, API client   |
-| `lib/prisma.ts`        | Prisma client singleton        |
-| `prisma/schema.prisma` | Database schema                |
+| `lib/firebase/`        | Firebase Admin SDK wrappers    |
+| `prisma/schema.prisma` | 과거 Neon schema snapshot      |
 | `__tests__/`           | Test files                     |
 
 ## Important Conventions
 
-- Always import Prisma from `@/lib/prisma`
+- Firestore access uses Firebase Admin SDK wrappers from `@/lib/firebase/`
 - Path alias: `@/*` maps to project root
 - Client components need `"use client"` directive
 - Use `cn()` for conditional Tailwind classes

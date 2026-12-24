@@ -12,7 +12,7 @@ export interface Series {
 }
 
 /**
- * Post type definition matching Prisma schema
+ * Post type definition matching the Firestore post document
  * Used across the application for type safety
  * Note: Dates can be Date objects or ISO strings depending on serialization context
  */

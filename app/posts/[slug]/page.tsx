@@ -13,7 +13,7 @@ export const dynamicParams = true; // 빌드에 없는 slug도 ISR로 처리
 const siteUrl = siteConfig.url;
 
 export async function generateStaticParams() {
-  // 빌드 시 프리렌더링 스킵 → 첫 접속 시 ISR 생성 (Neon 무료 티어 OOM 방지)
+  // 빌드 시 프리렌더링을 건너뛰고 첫 접속 후 ISR 페이지를 생성합니다.
   // SHORT 포스트 및 subSlug는 런타임 redirect 로직으로 처리됨
   return [];
 }

@@ -42,17 +42,17 @@ function getOrCreateAdminApp(): App {
 }
 
 export function isFirestoreAnalyticsEnabled(): boolean {
-  const backend = process.env.FIRESTORE_ANALYTICS_BACKEND ?? "prisma";
-  if (backend !== "prisma" && backend !== "firestore") {
-    throw new Error("FIRESTORE_ANALYTICS_BACKEND must be prisma or firestore.");
+  const backend = process.env.FIRESTORE_ANALYTICS_BACKEND ?? "firestore";
+  if (backend !== "firestore") {
+    throw new Error("FIRESTORE_ANALYTICS_BACKEND must be firestore.");
   }
-  return backend === "firestore";
+  return true;
 }
 
 export function isFirestoreContentBackendEnabled(): boolean {
-  const backend = process.env.FIRESTORE_CONTENT_BACKEND ?? "prisma";
-  if (backend !== "prisma" && backend !== "firestore") {
-    throw new Error("FIRESTORE_CONTENT_BACKEND must be prisma or firestore.");
+  const backend = process.env.FIRESTORE_CONTENT_BACKEND ?? "firestore";
+  if (backend !== "firestore") {
+    throw new Error("FIRESTORE_CONTENT_BACKEND must be firestore.");
   }
   if (backend === "firestore" && !isFirestoreContentSyncEnabled()) {
     throw new Error("FIRESTORE_CONTENT_SYNC_ENABLED=true is required when Firestore serves public content.");
@@ -61,7 +61,7 @@ export function isFirestoreContentBackendEnabled(): boolean {
 }
 
 export function isFirestoreContentSyncEnabled(): boolean {
-  const enabled = process.env.FIRESTORE_CONTENT_SYNC_ENABLED ?? "false";
+  const enabled = process.env.FIRESTORE_CONTENT_SYNC_ENABLED ?? "true";
   if (enabled !== "true" && enabled !== "false") {
     throw new Error("FIRESTORE_CONTENT_SYNC_ENABLED must be true or false.");
   }

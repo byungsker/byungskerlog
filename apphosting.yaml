@@ -44,8 +44,3 @@ env:
     availability:
       - BUILD
       - RUNTIME
-  - variable: DATABASE_URL
-    secret: byungskerlog-staging-neon-dev
-    availability:
-      - BUILD
-      - RUNTIME

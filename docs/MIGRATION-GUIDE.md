@@ -1,5 +1,7 @@
 # Database Migration Guide
 
+> **보관 안내:** 아래 내용은 과거 Neon PostgreSQL과 Prisma 운영 절차입니다. 현재 앱 runtime과 Firebase App Hosting build는 Firestore를 사용하며 이 절차를 따르지 않습니다. 새 앱 데이터 작업에는 Firestore 기준을 적용하고, 아래 Prisma 명령을 Firebase 운영 전환에 사용하지 않습니다.
+
 Prisma Migrate를 사용한 안전한 데이터베이스 스키마 변경 가이드입니다.
 
 ## 목차

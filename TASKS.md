@@ -1,5 +1,7 @@
 # Next.js 16 ISR Blog - Task Progress
 
+> **보관 안내:** 아래 계획은 초기 Supabase/Prisma 개발 단계의 기록입니다. 현재 구현 상태와 배포 절차의 기준은 `README.md`, `AGENTS.md`, `docs/TECH_STACK.md`입니다.
+
 ## Planning
 
 - [x] Define Architecture (Next.js 16 + ISR + Prisma + Supabase)
