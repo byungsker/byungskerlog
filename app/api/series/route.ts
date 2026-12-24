@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAuthUser } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api/errors";
+import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getFirestoreSeriesList } from "@/lib/firebase/firestore-content";
 import { syncFirestoreSeriesFromPrisma } from "@/lib/firebase/firestore-content-sync";
 
 function generateSlug(name: string): string {
@@ -15,6 +17,10 @@ function generateSlug(name: string): string {
 
 export async function GET() {
   try {
+    if (isFirestoreContentBackendEnabled()) {
+      return NextResponse.json(await getFirestoreSeriesList(getAdminFirestore()));
+    }
+
     const series = await prisma.series.findMany({
       orderBy: { createdAt: "desc" },
       include: {

@@ -10,10 +10,25 @@ vi.mock("@/lib/auth", () => ({
   getAuthUser: vi.fn(),
 }));
 
+vi.mock("@/lib/firebase/admin", () => ({
+  getAdminFirestore: vi.fn(),
+  isFirestoreContentBackendEnabled: vi.fn(),
+  isFirestoreContentSyncEnabled: vi.fn(() => false),
+}));
+
+vi.mock("@/lib/firebase/firestore-content", () => ({
+  getFirestoreSeriesList: vi.fn(),
+}));
+
 import { GET, POST } from "@/app/api/series/route";
 import { getAuthUser } from "@/lib/auth";
+import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getFirestoreSeriesList } from "@/lib/firebase/firestore-content";
 
 const mockGetAuthUser = vi.mocked(getAuthUser);
+const mockGetAdminFirestore = vi.mocked(getAdminFirestore);
+const mockIsFirestoreContentBackendEnabled = vi.mocked(isFirestoreContentBackendEnabled);
+const mockGetFirestoreSeriesList = vi.mocked(getFirestoreSeriesList);
 
 function createPostRequest(body: object): NextRequest {
   return new NextRequest(new URL("/api/series", "http://localhost:3000"), {
@@ -27,6 +42,9 @@ describe("GET /api/series", () => {
   beforeEach(() => {
     resetPrismaMocks();
     mockGetAuthUser.mockReset();
+    mockGetAdminFirestore.mockReset();
+    mockIsFirestoreContentBackendEnabled.mockReset().mockReturnValue(false);
+    mockGetFirestoreSeriesList.mockReset();
   });
 
   it("시리즈 목록을 성공적으로 조회한다", async () => {
@@ -51,6 +69,39 @@ describe("GET /api/series", () => {
     expect(data).toHaveLength(1);
     expect(data[0].name).toBe("React 시리즈");
     expect(data[0]._count.posts).toBe(5);
+  });
+
+  it("Firestore content backend가 활성화되면 Firestore에서 시리즈 목록을 조회한다", async () => {
+    const mockSeries = [
+      {
+        id: "series-1",
+        name: "React 시리즈",
+        slug: "react-series",
+        description: "React 관련 글",
+        createdAt: new Date("2024-01-01"),
+        updatedAt: new Date("2024-01-01"),
+        _count: { posts: 5 },
+      },
+    ];
+    const firestore = {} as ReturnType<typeof getAdminFirestore>;
+
+    mockIsFirestoreContentBackendEnabled.mockReturnValue(true);
+    mockGetAdminFirestore.mockReturnValue(firestore);
+    mockGetFirestoreSeriesList.mockResolvedValue(mockSeries);
+
+    const response = await GET();
+    const data = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(data).toEqual([
+      {
+        ...mockSeries[0],
+        createdAt: mockSeries[0].createdAt.toISOString(),
+        updatedAt: mockSeries[0].updatedAt.toISOString(),
+      },
+    ]);
+    expect(mockGetFirestoreSeriesList).toHaveBeenCalledWith(firestore);
+    expect(mockPrisma.series.findMany).not.toHaveBeenCalled();
   });
 });
 

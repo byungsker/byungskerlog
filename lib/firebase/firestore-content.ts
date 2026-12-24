@@ -17,6 +17,14 @@ export type PostDetailWithRelations = Prisma.PostGetPayload<{
   };
 }>;
 
+export type SeriesWithPostCount = Prisma.SeriesGetPayload<{
+  include: {
+    _count: {
+      select: { posts: true };
+    };
+  };
+}>;
+
 export interface FirestoreSeriesPost {
   slug: string;
   title: string;
@@ -107,6 +115,25 @@ async function getPostDetail(
         ? { slug: linkedLongData.slug, title: linkedLongData.title }
         : null,
   } as PostDetailWithRelations;
+}
+
+export async function getFirestoreSeriesList(db: Firestore): Promise<SeriesWithPostCount[]> {
+  const snapshot = await db.collection("series").orderBy("createdAt", "desc").get();
+
+  return Promise.all(
+    snapshot.docs.map(async (document) => {
+      const source = normalizeFirestoreValue(document.data()) as DocumentData;
+      const postsCount = await db.collection("posts").where("seriesId", "==", document.id).count().get();
+
+      return {
+        ...source,
+        id: document.id,
+        createdAt: toDate(source.createdAt, "createdAt"),
+        updatedAt: toDate(source.updatedAt, "updatedAt"),
+        _count: { posts: postsCount.data().count },
+      } as SeriesWithPostCount;
+    })
+  );
 }
 
 export async function getFirestorePostBySlug(
