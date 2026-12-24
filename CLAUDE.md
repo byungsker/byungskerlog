@@ -251,8 +251,8 @@ Others:
 - `GET /api/tags` - List all tags with counts
 - `GET /api/visitors` - Visitor count
 - `GET/PUT /api/pages/[slug]` - Page content (About etc.)
-- `POST /api/upload` - Image upload to Vercel Blob
-- `POST /api/upload/thumbnail` - Thumbnail upload
+- `POST /api/upload` - Admin-only image upload to Firebase Storage
+- `POST /api/upload/thumbnail` - Admin-only thumbnail upload to Firebase Storage
 - `GET /api/og` - Dynamic OG image generation
 - `DELETE /api/auth/delete-unauthorized` - Delete unauthorized users
 
@@ -273,7 +273,7 @@ Others:
 - On-demand revalidation after post creation
 - Tailwind CSS with dark mode support
 - GitHub comments via Giscus (GitHub Discussions based)
-- Drag & drop image upload (Vercel Blob storage)
+- Drag & drop image upload (Firebase Storage)
 - **Analytics**:
   - Contribution graph (GitHub style)
   - Reading time estimation
@@ -363,7 +363,8 @@ Giscus Comments:
 
 Storage:
 
-- `BLOB_READ_WRITE_TOKEN` - Vercel Blob storage token
+- `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET` - Firebase Storage default bucket name
+- Uploads use the Firebase Admin SDK and App Hosting service account; no storage token is required
 
 SEO & Analytics:
 
@@ -418,7 +419,7 @@ Content:
 Analytics & Misc:
 
 - `@giscus/react` - GitHub Discussions comments
-- `@vercel/blob` - File storage
+- Firebase Admin Storage - File storage
 - `recharts` - Charts
 - `gsap` - Animations
 - `date-fns` - Date utilities

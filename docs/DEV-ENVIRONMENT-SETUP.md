@@ -6,10 +6,10 @@
 
 프로젝트는 다음과 같이 환경을 분리합니다:
 
-| 구분 | Database (Neon) | Storage (Vercel Blob) |
-|------|-----------------|----------------------|
-| Production | `main` branch | Production Store |
-| Development | `dev` branch | Dev Store |
+| 구분 | Database (Neon migration source) | Firebase Storage |
+|------|-----------------------------------|------------------|
+| Production | `main` branch | Firebase default bucket |
+| Development / staging | `dev` branch | `byungskerlog-sql-connect-poc.firebasestorage.app` (`asia-east1`) |
 
 ## 1. Neon Database 설정
 
@@ -46,33 +46,9 @@ DATABASE_URL="postgresql://neondb_owner:password@ep-xxx-dev-pooler.region.aws.ne
 DATABASE_URL_UNPOOLED="postgresql://neondb_owner:password@ep-xxx-dev.region.aws.neon.tech/neondb?sslmode=require"
 ```
 
-## 2. Vercel Blob Storage 설정
+## 2. Firebase Storage 설정
 
-### 2.1 Dev Store 생성
-
-1. [Vercel Dashboard](https://vercel.com/dashboard) → **Storage**
-2. **Create Database** → **Blob** 선택
-3. 설정:
-   - **Name**: `byungskerlog-blob-dev`
-   - **Region**: 기존 Store와 동일 권장
-4. **Create** 클릭
-
-### 2.2 토큰 복사
-
-Store 생성 후:
-
-1. 생성된 Store 선택
-2. **Quickstart** 또는 **Settings** 탭
-3. `BLOB_READ_WRITE_TOKEN` 값 복사
-
-### 2.3 환경 변수 설정
-
-로컬 `.env.local` 파일에 dev 토큰 입력:
-
-```bash
-# Development Blob Storage
-BLOB_READ_WRITE_TOKEN="vercel_blob_rw_dev_xxxxxxxx"
-```
+Firebase default bucket은 `byungskerlog-sql-connect-poc.firebasestorage.app`이며 `asia-east1`에 있습니다. Web 설정에는 `NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET`, server 설정에는 `FIREBASE_PROJECT_ID`를 사용합니다. 업로드는 인증된 Admin API가 Firebase Admin SDK로 처리하므로 별도 storage token은 필요하지 않습니다.
 
 ## 3. Vercel 배포 환경 설정 (선택사항)
 
@@ -93,12 +69,12 @@ Vercel 대시보드에서 환경별로 다른 값을 설정할 수 있습니다:
 npm run dev
 ```
 
-로컬에서는 dev 브랜치 DB와 dev Blob Store 사용
+로컬 업로드는 Firebase Storage bucket을 사용
 
 ### 프로덕션 배포
 
 ```bash
-# Vercel에 자동 배포 시 Production 환경 변수 사용
+# Vercel production은 Firebase migration이 끝나고 main에 반영될 때까지 기존 설정을 사용
 git push origin main
 ```
 
@@ -115,12 +91,6 @@ PR 생성 시 Vercel Preview 배포가 생성되며, Preview 환경 변수(dev) 
 - **Free tier 제한**: 프로젝트당 최대 10개 브랜치
 - **스토리지**: 브랜치당 0.5GB (Free tier)
 - **데이터 동기화**: 브랜치는 생성 시점의 스냅샷이며, 이후 변경은 독립적
-
-### Vercel Blob
-
-- **Free tier 제한**: 총 1GB 스토리지, 10GB/월 전송
-- **Store 분리**: dev와 production Store는 완전히 독립적
-- **URL**: 각 Store에 업로드된 파일은 서로 다른 URL
 
 ### 마이그레이션
 
@@ -139,11 +109,9 @@ npx prisma db push
 | 서비스 | Free Tier | 초과 시 |
 |--------|-----------|---------|
 | Neon (브랜치) | 10개/프로젝트 | $1.50/월/브랜치 |
-| Vercel Blob | 1GB + 10GB 전송 | $0.023/GB 스토리지 |
 
 ## 참고 자료
 
 - [Neon Branching 문서](https://neon.com/docs/introduction/branching)
 - [Neon Pricing](https://neon.com/pricing)
-- [Vercel Blob 문서](https://vercel.com/docs/vercel-blob)
-- [Vercel Environment Variables](https://vercel.com/docs/projects/environment-variables)
+- [Firebase Storage 문서](https://firebase.google.com/docs/storage)

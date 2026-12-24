@@ -96,7 +96,7 @@ function sanitizeFilename(filename: string): string {
   return sanitized || "upload";
 }
 
-export function createBlobFilename(
+export function createImageFilename(
   prefix: "upload" | "thumbnail",
   filename: string,
   contentType: AllowedImageMimeType

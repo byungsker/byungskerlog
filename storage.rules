@@ -1,0 +1,20 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /uploads/{path=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /thumbnails/{path=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    match /legacy-vercel/{path=**} {
+      allow read: if true;
+      allow write: if false;
+    }
+  }
+}

@@ -1,10 +1,10 @@
-import { put } from "@vercel/blob";
 import { NextResponse } from "next/server";
 import { getAuthUser, isAuthorizedAdmin } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api/errors";
 import { API_RATE_LIMITS } from "@/lib/api/security-policy";
 import { checkUserRateLimit, rateLimitExceededResponse, setRateLimitHeaders } from "@/lib/rate-limit";
-import { UploadPolicyError, createBlobFilename, readUploadPayload } from "@/lib/upload-policy";
+import { storePublicImage } from "@/lib/firebase/storage";
+import { UploadPolicyError, createImageFilename, readUploadPayload } from "@/lib/upload-policy";
 
 export async function POST(request: Request): Promise<NextResponse> {
   const user = await getAuthUser();
@@ -29,12 +29,13 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   try {
     const payload = await readUploadPayload(request);
-    const blob = await put(createBlobFilename("thumbnail", filename, payload.contentType), payload.bytes, {
-      access: "public",
-      contentType: payload.contentType,
-    });
+    const image = await storePublicImage(
+      `thumbnails/${createImageFilename("thumbnail", filename, payload.contentType)}`,
+      payload.bytes,
+      payload.contentType
+    );
 
-    const response = NextResponse.json(blob);
+    const response = NextResponse.json(image);
     return setRateLimitHeaders(response, rateLimit, API_RATE_LIMITS.upload.limit);
   } catch (error) {
     if (error instanceof UploadPolicyError) {

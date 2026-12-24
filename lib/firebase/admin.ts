@@ -1,11 +1,13 @@
 import { applicationDefault, cert, getApps, initializeApp, type App } from "firebase-admin/app";
 import { getAuth, type Auth } from "firebase-admin/auth";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
+import { getStorage, type Storage } from "firebase-admin/storage";
 
 const APP_NAME = "byungskerlog-firestore";
 
 let firestore: Firestore | undefined;
 let auth: Auth | undefined;
+let storage: Storage | undefined;
 
 function getFirebaseProjectId(): string {
   const projectId = process.env.FIREBASE_PROJECT_ID ?? process.env.GCLOUD_PROJECT ?? process.env.GOOGLE_CLOUD_PROJECT;
@@ -74,4 +76,14 @@ export function getAdminFirestore(): Firestore {
 export function getAdminAuth(): Auth {
   if (!auth) auth = getAuth(getOrCreateAdminApp());
   return auth;
+}
+
+export function getAdminStorage(): Storage {
+  if (!storage) storage = getStorage(getOrCreateAdminApp());
+  return storage;
+}
+
+export function getFirebaseStorageBucketName(): string {
+  const bucketName = process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET;
+  return bucketName || `${getFirebaseProjectId()}.firebasestorage.app`;
 }

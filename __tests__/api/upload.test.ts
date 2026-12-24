@@ -1,14 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
-const { mockPut, mockGetAuthUser, mockIsAuthorizedAdmin, mockCheckUserRateLimit } = vi.hoisted(() => ({
-  mockPut: vi.fn(),
+const { mockStorePublicImage, mockGetAuthUser, mockIsAuthorizedAdmin, mockCheckUserRateLimit } = vi.hoisted(() => ({
+  mockStorePublicImage: vi.fn(),
   mockGetAuthUser: vi.fn(),
   mockIsAuthorizedAdmin: vi.fn(),
   mockCheckUserRateLimit: vi.fn(),
 }));
 
-vi.mock("@vercel/blob", () => ({ put: mockPut }));
+vi.mock("@/lib/firebase/storage", () => ({ storePublicImage: mockStorePublicImage }));
 vi.mock("@/lib/auth", () => ({
   getAuthUser: mockGetAuthUser,
   isAuthorizedAdmin: mockIsAuthorizedAdmin,
@@ -59,7 +59,7 @@ function createOversizedStreamRequest(path: string): Request {
 
 describe("POST /api/upload", () => {
   beforeEach(() => {
-    mockPut.mockReset();
+    mockStorePublicImage.mockReset();
     mockGetAuthUser.mockReset();
     mockIsAuthorizedAdmin.mockReset();
     mockCheckUserRateLimit.mockReset();
@@ -71,7 +71,11 @@ describe("POST /api/upload", () => {
       remaining: 9,
       resetTime: Date.now() + 60000,
     });
-    mockPut.mockResolvedValue({ url: "https://blob.test/image.png" });
+    mockStorePublicImage.mockResolvedValue({
+      url: "https://firebasestorage.googleapis.com/v0/b/test/o/uploads%2Fimage.png?alt=media&token=token",
+      pathname: "uploads/image.png",
+      contentType: "image/png",
+    });
   });
 
   it("비로그인 업로드를 거부한다", async () => {
@@ -82,7 +86,7 @@ describe("POST /api/upload", () => {
 
     expect(response.status).toBe(401);
     expect(data.code).toBe("UNAUTHORIZED");
-    expect(mockPut).not.toHaveBeenCalled();
+    expect(mockStorePublicImage).not.toHaveBeenCalled();
   });
 
   it("관리자가 아닌 로그인 사용자의 업로드를 거부한다", async () => {
@@ -94,18 +98,19 @@ describe("POST /api/upload", () => {
 
     expect(response.status).toBe(403);
     expect(data.code).toBe("FORBIDDEN");
-    expect(mockPut).not.toHaveBeenCalled();
+    expect(mockStorePublicImage).not.toHaveBeenCalled();
   });
 
-  it("허용된 이미지 MIME과 signature를 검증한 뒤 랜덤 blob 이름으로 업로드한다", async () => {
+  it("허용된 이미지 MIME과 signature를 검증한 뒤 랜덤 Firebase Storage 경로로 업로드한다", async () => {
     const response = await upload(createRequest("/api/upload?filename=../../unsafe name.png"));
 
     expect(response.status).toBe(200);
-    expect(mockPut).toHaveBeenCalledWith(
-      expect.stringMatching(/^upload-[0-9a-f-]+-unsafe-name\.png$/),
+    expect(mockStorePublicImage).toHaveBeenCalledWith(
+      expect.stringMatching(/^uploads\/upload-[0-9a-f-]+-unsafe-name\.png$/),
       expect.any(Buffer),
-      { access: "public", contentType: "image/png" }
+      "image/png"
     );
+    await expect(response.json()).resolves.toMatchObject({ url: expect.stringContaining("firebasestorage.googleapis.com") });
     expect(response.headers.get("X-RateLimit-Remaining")).toBe("9");
   });
 
@@ -117,7 +122,7 @@ describe("POST /api/upload", () => {
 
     const mismatchedResponse = await upload(createRequest("/api/upload?filename=image.png", new Uint8Array([1, 2, 3])));
     expect(mismatchedResponse.status).toBe(415);
-    expect(mockPut).not.toHaveBeenCalled();
+    expect(mockStorePublicImage).not.toHaveBeenCalled();
   });
 
   it("선언된 파일 크기가 10 MiB를 넘으면 blob 저장 전에 거부한다", async () => {
@@ -126,7 +131,7 @@ describe("POST /api/upload", () => {
     );
 
     expect(response.status).toBe(413);
-    expect(mockPut).not.toHaveBeenCalled();
+    expect(mockStorePublicImage).not.toHaveBeenCalled();
   });
 
   it("Content-Length가 없는 oversized streaming body도 blob 저장 전에 거부한다", async () => {
@@ -137,7 +142,7 @@ describe("POST /api/upload", () => {
     const response = await upload(request);
 
     expect(response.status).toBe(413);
-    expect(mockPut).not.toHaveBeenCalled();
+    expect(mockStorePublicImage).not.toHaveBeenCalled();
   });
 
   it("업로드 rate limit 초과 시 blob 저장을 실행하지 않는다", async () => {
@@ -153,17 +158,17 @@ describe("POST /api/upload", () => {
 
     expect(response.status).toBe(429);
     expect(data.code).toBe("RATE_LIMIT_EXCEEDED");
-    expect(mockPut).not.toHaveBeenCalled();
+    expect(mockStorePublicImage).not.toHaveBeenCalled();
   });
 
   it("썸네일 업로드도 같은 관리자·파일 정책을 사용한다", async () => {
     const response = await uploadThumbnail(createRequest("/api/upload/thumbnail?filename=cover.png"));
 
     expect(response.status).toBe(200);
-    expect(mockPut).toHaveBeenCalledWith(
-      expect.stringMatching(/^thumbnail-[0-9a-f-]+-cover\.png$/),
+    expect(mockStorePublicImage).toHaveBeenCalledWith(
+      expect.stringMatching(/^thumbnails\/thumbnail-[0-9a-f-]+-cover\.png$/),
       expect.any(Buffer),
-      { access: "public", contentType: "image/png" }
+      "image/png"
     );
   });
 });

@@ -16,6 +16,9 @@
     "indexes": "lib/firebase-firestore-poc/firestore.indexes.json",
     "edition": "standard"
   },
+  "storage": {
+    "rules": "storage.rules"
+  },
   "emulators": {
     "auth": {
       "host": "127.0.0.1",
@@ -30,6 +33,10 @@
       "host": "127.0.0.1",
       "port": 8080,
       "edition": "standard"
+    },
+    "storage": {
+      "host": "127.0.0.1",
+      "port": 9199
     },
     "singleProjectMode": true
   }
