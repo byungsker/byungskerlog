@@ -3,7 +3,9 @@ import { prisma } from "@/lib/prisma";
 import { getAuthUser } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api/errors";
 import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { deleteFirestoreBook, updateFirestoreBook } from "@/lib/firebase/firestore-admin-content";
 import { getFirestoreBookById } from "@/lib/firebase/firestore-content";
+import { revalidatePath } from "next/cache";
 import { syncFirestoreBookFromPrisma } from "@/lib/firebase/firestore-content-sync";
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -39,6 +41,22 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
 
     const { id } = await params;
 
+    if (isFirestoreContentBackendEnabled()) {
+      const body = await request.json();
+      const book = await updateFirestoreBook(getAdminFirestore(), id, {
+        title: body.title,
+        author: body.author,
+        coverImage: body.coverImage,
+        startedAt: body.startedAt ? new Date(body.startedAt) : null,
+        finishedAt: body.finishedAt ? new Date(body.finishedAt) : null,
+        summary: body.summary,
+      });
+      if (!book) return ApiError.notFound("Book").toResponse();
+      revalidatePath("/books");
+      revalidatePath("/books/[slug]", "page");
+      return NextResponse.json(book);
+    }
+
     const existing = await prisma.book.findUnique({ where: { id } });
     if (!existing) {
       return ApiError.notFound("Book").toResponse();
@@ -72,6 +90,14 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     }
 
     const { id } = await params;
+
+    if (isFirestoreContentBackendEnabled()) {
+      const deleted = await deleteFirestoreBook(getAdminFirestore(), id);
+      if (!deleted) return ApiError.notFound("Book").toResponse();
+      revalidatePath("/books");
+      revalidatePath("/books/[slug]", "page");
+      return new NextResponse(null, { status: 204 });
+    }
 
     const existing = await prisma.book.findUnique({ where: { id } });
     if (!existing) {

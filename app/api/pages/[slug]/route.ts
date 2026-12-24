@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getAuthUser } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
 import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { upsertFirestorePageBySlug } from "@/lib/firebase/firestore-admin-content";
 import { getFirestorePageBySlug } from "@/lib/firebase/firestore-content";
 import { syncFirestorePageFromPrisma } from "@/lib/firebase/firestore-content-sync";
 
@@ -28,21 +29,12 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     if (isFirestoreContentBackendEnabled()) {
       let page = await getFirestorePageBySlug(getAdminFirestore(), slug);
-      if (!page) {
-        let sourcePage = await prisma.page.findUnique({ where: { slug } });
-        if (!sourcePage && slug === "about") {
-          sourcePage = await prisma.page.create({
-            data: {
-              slug: "about",
-              title: "About",
-              content: DEFAULT_ABOUT_CONTENT,
-            },
-          });
-        }
-        if (sourcePage) {
-          await syncFirestorePageFromPrisma(sourcePage.id);
-          page = await getFirestorePageBySlug(getAdminFirestore(), slug);
-        }
+      if (!page && slug === "about") {
+        page = await upsertFirestorePageBySlug(getAdminFirestore(), {
+          slug: "about",
+          title: "About",
+          content: DEFAULT_ABOUT_CONTENT,
+        });
       }
 
       return page ? NextResponse.json(page) : NextResponse.json({ error: "Page not found" }, { status: 404 });
@@ -88,6 +80,12 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
     // Validate required fields
     if (!title || !content) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
+    }
+
+    if (isFirestoreContentBackendEnabled()) {
+      const page = await upsertFirestorePageBySlug(getAdminFirestore(), { slug, title, content });
+      revalidatePath(`/${slug}`);
+      return NextResponse.json(page);
     }
 
     // Upsert page (create if doesn't exist, update if exists)

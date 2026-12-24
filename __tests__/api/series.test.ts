@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
+import { revalidatePath } from "next/cache";
 import { mockPrisma, resetPrismaMocks } from "../mocks/prisma";
 
 vi.mock("@/lib/prisma", () => ({
@@ -19,16 +20,31 @@ vi.mock("@/lib/firebase/admin", () => ({
 vi.mock("@/lib/firebase/firestore-content", () => ({
   getFirestoreSeriesList: vi.fn(),
 }));
+vi.mock("@/lib/firebase/firestore-admin-content", () => ({
+  createFirestoreSeries: vi.fn(),
+  updateFirestoreSeries: vi.fn(),
+  deleteFirestoreSeries: vi.fn(),
+}));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 import { GET, POST } from "@/app/api/series/route";
 import { getAuthUser } from "@/lib/auth";
 import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
 import { getFirestoreSeriesList } from "@/lib/firebase/firestore-content";
+import {
+  createFirestoreSeries,
+  deleteFirestoreSeries,
+  updateFirestoreSeries,
+} from "@/lib/firebase/firestore-admin-content";
 
 const mockGetAuthUser = vi.mocked(getAuthUser);
 const mockGetAdminFirestore = vi.mocked(getAdminFirestore);
 const mockIsFirestoreContentBackendEnabled = vi.mocked(isFirestoreContentBackendEnabled);
 const mockGetFirestoreSeriesList = vi.mocked(getFirestoreSeriesList);
+const mockCreateFirestoreSeries = vi.mocked(createFirestoreSeries);
+const mockUpdateFirestoreSeries = vi.mocked(updateFirestoreSeries);
+const mockDeleteFirestoreSeries = vi.mocked(deleteFirestoreSeries);
+const mockRevalidatePath = vi.mocked(revalidatePath);
 
 function createPostRequest(body: object): NextRequest {
   return new NextRequest(new URL("/api/series", "http://localhost:3000"), {
@@ -109,6 +125,12 @@ describe("POST /api/series", () => {
   beforeEach(() => {
     resetPrismaMocks();
     mockGetAuthUser.mockReset();
+    mockGetAdminFirestore.mockReset();
+    mockIsFirestoreContentBackendEnabled.mockReset().mockReturnValue(false);
+    mockCreateFirestoreSeries.mockReset();
+    mockUpdateFirestoreSeries.mockReset();
+    mockDeleteFirestoreSeries.mockReset();
+    mockRevalidatePath.mockReset();
   });
 
   it("인증된 사용자가 시리즈를 생성할 수 있다", async () => {
@@ -176,5 +198,64 @@ describe("POST /api/series", () => {
 
     expect(response.status).toBe(409);
     expect(data.code).toBe("DUPLICATE_ENTRY");
+  });
+
+  it("Firestore가 활성화되면 시리즈를 직접 생성하고 slug 중복을 반환한다", async () => {
+    const firestore = {} as ReturnType<typeof getAdminFirestore>;
+    mockIsFirestoreContentBackendEnabled.mockReturnValue(true);
+    mockGetAdminFirestore.mockReturnValue(firestore);
+    mockGetAuthUser.mockResolvedValue({ id: "user-1" } as Awaited<ReturnType<typeof getAuthUser>>);
+    mockCreateFirestoreSeries.mockResolvedValueOnce({
+      id: "series-1",
+      name: "새 시리즈",
+      slug: "새-시리즈",
+      description: null,
+      createdAt: new Date("2026-08-01"),
+      updatedAt: new Date("2026-08-01"),
+    });
+
+    const response = await POST(createPostRequest({ name: "새 시리즈" }));
+
+    expect(response.status).toBe(201);
+    expect(mockCreateFirestoreSeries).toHaveBeenCalledWith(firestore, {
+      name: "새 시리즈",
+      slug: "새-시리즈",
+      description: null,
+    });
+    expect(mockPrisma.series.create).not.toHaveBeenCalled();
+    expect(mockRevalidatePath).toHaveBeenCalledWith("/series");
+
+    mockCreateFirestoreSeries.mockResolvedValueOnce(null);
+    const duplicateResponse = await POST(createPostRequest({ name: "새 시리즈" }));
+    expect(duplicateResponse.status).toBe(409);
+  });
+
+  it("Firestore가 활성화되면 시리즈 수정과 삭제를 Prisma 없이 처리한다", async () => {
+    const firestore = {} as ReturnType<typeof getAdminFirestore>;
+    mockIsFirestoreContentBackendEnabled.mockReturnValue(true);
+    mockGetAdminFirestore.mockReturnValue(firestore);
+    mockGetAuthUser.mockResolvedValue({ id: "user-1" } as Awaited<ReturnType<typeof getAuthUser>>);
+    mockUpdateFirestoreSeries.mockResolvedValue({
+      id: "series-1",
+      name: "수정한 시리즈",
+      slug: "old-series",
+      description: "설명",
+      createdAt: new Date("2026-08-01"),
+      updatedAt: new Date("2026-08-02"),
+    });
+    mockDeleteFirestoreSeries.mockResolvedValue(true);
+
+    const { DELETE, PATCH } = await import("@/app/api/series/[id]/route");
+    const patchResponse = await PATCH(createPostRequest({ name: "수정한 시리즈" }), {
+      params: Promise.resolve({ id: "series-1" }),
+    });
+    const deleteResponse = await DELETE(createPostRequest({}), { params: Promise.resolve({ id: "series-1" }) });
+
+    expect(patchResponse.status).toBe(200);
+    expect(deleteResponse.status).toBe(200);
+    expect(mockUpdateFirestoreSeries).toHaveBeenCalledWith(firestore, "series-1", { name: "수정한 시리즈" });
+    expect(mockDeleteFirestoreSeries).toHaveBeenCalledWith(firestore, "series-1");
+    expect(mockPrisma.series.update).not.toHaveBeenCalled();
+    expect(mockPrisma.series.delete).not.toHaveBeenCalled();
   });
 });

@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { getAuthUser } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api/errors";
 import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { createFirestoreSeries } from "@/lib/firebase/firestore-admin-content";
 import { getFirestoreSeriesList } from "@/lib/firebase/firestore-content";
 import { syncFirestoreSeriesFromPrisma } from "@/lib/firebase/firestore-content-sync";
 
@@ -51,6 +53,14 @@ export async function POST(request: NextRequest) {
     }
 
     const slug = generateSlug(name);
+
+    if (isFirestoreContentBackendEnabled()) {
+      const series = await createFirestoreSeries(getAdminFirestore(), { name, slug, description: description || null });
+      if (!series) return ApiError.duplicateEntry("series with this name").toResponse();
+      revalidatePath("/series");
+      revalidatePath("/series/[slug]", "page");
+      return NextResponse.json(series, { status: 201 });
+    }
 
     const series = await prisma.series.create({
       data: {

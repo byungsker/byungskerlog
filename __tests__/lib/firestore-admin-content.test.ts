@@ -3,10 +3,12 @@ import { Timestamp, type Firestore } from "firebase-admin/firestore";
 import {
   createFirestoreAiKnowledgePreset,
   createFirestoreAiKnowledgeReference,
+  createFirestoreBook,
   createFirestoreCustomSnippet,
   createFirestoreDraft,
   deleteFirestoreAiKnowledgePreset,
   deleteFirestoreAiKnowledgeReference,
+  deleteFirestoreBook,
   deleteFirestoreCustomSnippet,
   deleteFirestoreDraft,
   getFirestoreAiKnowledgePresets,
@@ -16,6 +18,7 @@ import {
   updateFirestoreAiKnowledgeReference,
   updateFirestoreCustomSnippet,
   updateFirestoreDraft,
+  upsertFirestorePageBySlug,
 } from "@/lib/firebase/firestore-admin-content";
 
 describe("Firestore admin content", () => {
@@ -298,5 +301,109 @@ describe("Firestore admin content", () => {
     expect(referenceDocument.set).toHaveBeenCalledWith(expect.objectContaining({ title: "수정" }));
     expect(referenceDocument.delete).toHaveBeenCalledOnce();
     expect(firestore.recursiveDelete).toHaveBeenCalledWith(presetDocument);
+  });
+
+  it("creates books with unique slugs and keeps the existing numeric suffix behavior", async () => {
+    const createdReferences = [{ id: "book-collision" }, { id: "book-new" }];
+    const collection = { doc: vi.fn().mockImplementation(() => createdReferences.shift()) };
+    const transaction = {
+      get: vi.fn().mockResolvedValueOnce({ exists: true }).mockResolvedValueOnce({ exists: false }),
+      create: vi.fn(),
+    };
+    const firestore = {
+      collection: vi.fn().mockReturnValue(collection),
+      doc: vi.fn((path: string) => ({ path })),
+      runTransaction: vi.fn(async (callback: (value: typeof transaction) => Promise<string | null>) =>
+        callback(transaction)
+      ),
+    } as unknown as Firestore;
+
+    const book = await createFirestoreBook(firestore, {
+      title: "Clean Code",
+      author: "Robert Martin",
+      coverImage: null,
+      startedAt: null,
+      finishedAt: null,
+      summary: null,
+    });
+
+    expect(book).toMatchObject({ id: "book-new", slug: "clean-code-2", title: "Clean Code" });
+    expect(transaction.create).toHaveBeenCalledTimes(2);
+    expect(transaction.create).toHaveBeenLastCalledWith(
+      { path: expect.stringContaining("books.slug-") },
+      expect.objectContaining({ namespace: "books.slug", value: "clean-code-2", entityId: "book-new" })
+    );
+  });
+
+  it("upserts pages and claims their slug without using a relational store", async () => {
+    const pageReference = { id: "page-1" };
+    const keyReference = { path: "uniqueKeys/pages.slug-hash" };
+    const pages = {
+      where: vi
+        .fn()
+        .mockReturnValue({ limit: vi.fn().mockReturnValue({ get: vi.fn().mockResolvedValue({ docs: [] }) }) }),
+      doc: vi.fn().mockReturnValue(pageReference),
+    };
+    const transaction = {
+      get: vi
+        .fn()
+        .mockResolvedValueOnce({ exists: false })
+        .mockResolvedValueOnce({ exists: false, data: () => undefined }),
+      set: vi.fn(),
+      create: vi.fn(),
+    };
+    const firestore = {
+      collection: vi.fn().mockReturnValue(pages),
+      doc: vi.fn((path: string) => (path.startsWith("uniqueKeys/") ? keyReference : pageReference)),
+      runTransaction: vi.fn(async (callback: (value: typeof transaction) => Promise<unknown>) => callback(transaction)),
+    } as unknown as Firestore;
+
+    const page = await upsertFirestorePageBySlug(firestore, {
+      slug: "about",
+      title: "About",
+      content: "소개",
+    });
+
+    expect(page).toMatchObject({ id: "page-1", slug: "about", title: "About", content: "소개" });
+    expect(transaction.set).toHaveBeenCalledWith(
+      pageReference,
+      expect.objectContaining({ id: "page-1", slug: "about", title: "About", content: "소개" })
+    );
+    expect(transaction.create).toHaveBeenCalledWith(
+      keyReference,
+      expect.objectContaining({ namespace: "pages.slug", value: "about", entityId: "page-1" })
+    );
+  });
+
+  it("clears post book references before deleting the book and its unique claim", async () => {
+    const bookReference = {
+      path: "books/book-1",
+      get: vi.fn().mockResolvedValue({ exists: true, get: () => "clean-code" }),
+    };
+    const keyReference = { path: "uniqueKeys/books.slug-hash" };
+    const postReference = { path: "posts/post-1" };
+    const batch = { update: vi.fn(), commit: vi.fn() };
+    const transaction = {
+      get: vi.fn(async (reference: { path: string }) =>
+        reference.path === bookReference.path ? { exists: true } : { exists: true, get: () => "book-1" }
+      ),
+      delete: vi.fn(),
+    };
+    const firestore = {
+      doc: vi.fn((path: string) => (path === bookReference.path ? bookReference : keyReference)),
+      collection: vi.fn().mockReturnValue({
+        where: vi.fn().mockReturnValue({ get: vi.fn().mockResolvedValue({ docs: [{ ref: postReference }] }) }),
+      }),
+      batch: vi.fn().mockReturnValue(batch),
+      runTransaction: vi.fn(async (callback: (value: typeof transaction) => Promise<boolean>) => callback(transaction)),
+    } as unknown as Firestore;
+
+    const deleted = await deleteFirestoreBook(firestore, "book-1");
+
+    expect(deleted).toBe(true);
+    expect(batch.update).toHaveBeenCalledWith(postReference, { bookId: null });
+    expect(batch.commit).toHaveBeenCalledOnce();
+    expect(transaction.delete).toHaveBeenCalledWith(bookReference);
+    expect(transaction.delete).toHaveBeenCalledWith(keyReference);
   });
 });

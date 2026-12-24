@@ -22,12 +22,20 @@ vi.mock("@/lib/firebase/firestore-content", () => ({
 vi.mock("@/lib/firebase/firestore-content-sync", () => ({
   syncFirestoreBookFromPrisma: vi.fn(),
 }));
+vi.mock("@/lib/firebase/firestore-admin-content", () => ({
+  createFirestoreBook: vi.fn(),
+  updateFirestoreBook: vi.fn(),
+  deleteFirestoreBook: vi.fn(),
+}));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 import { GET, POST } from "@/app/api/books/route";
 import { getAuthUser } from "@/lib/auth";
 import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
 import { getFirestoreBookById, getFirestoreBookList } from "@/lib/firebase/firestore-content";
 import { syncFirestoreBookFromPrisma } from "@/lib/firebase/firestore-content-sync";
+import { createFirestoreBook, deleteFirestoreBook, updateFirestoreBook } from "@/lib/firebase/firestore-admin-content";
+import { revalidatePath } from "next/cache";
 
 const mockGetAuthUser = vi.mocked(getAuthUser);
 const mockGetAdminFirestore = vi.mocked(getAdminFirestore);
@@ -35,6 +43,10 @@ const mockIsFirestoreContentBackendEnabled = vi.mocked(isFirestoreContentBackend
 const mockGetFirestoreBookById = vi.mocked(getFirestoreBookById);
 const mockGetFirestoreBookList = vi.mocked(getFirestoreBookList);
 const mockSyncFirestoreBookFromPrisma = vi.mocked(syncFirestoreBookFromPrisma);
+const mockCreateFirestoreBook = vi.mocked(createFirestoreBook);
+const mockUpdateFirestoreBook = vi.mocked(updateFirestoreBook);
+const mockDeleteFirestoreBook = vi.mocked(deleteFirestoreBook);
+const mockRevalidatePath = vi.mocked(revalidatePath);
 
 function resetFirestoreMocks() {
   mockIsFirestoreContentBackendEnabled.mockReset().mockReturnValue(false);
@@ -42,6 +54,10 @@ function resetFirestoreMocks() {
   mockGetFirestoreBookById.mockReset();
   mockGetFirestoreBookList.mockReset();
   mockSyncFirestoreBookFromPrisma.mockReset();
+  mockCreateFirestoreBook.mockReset();
+  mockUpdateFirestoreBook.mockReset();
+  mockDeleteFirestoreBook.mockReset();
+  mockRevalidatePath.mockReset();
 }
 
 function createPostRequest(body: object): NextRequest {
@@ -194,6 +210,40 @@ describe("POST /api/books", () => {
     expect(response.status).toBe(401);
   });
 
+  it("Firestore가 활성화되면 새 책을 Firestore에 직접 저장한다", async () => {
+    const firestore = {} as ReturnType<typeof getAdminFirestore>;
+    mockIsFirestoreContentBackendEnabled.mockReturnValue(true);
+    mockGetAdminFirestore.mockReturnValue(firestore);
+    mockGetAuthUser.mockResolvedValue({ id: "user-1" } as Awaited<ReturnType<typeof getAuthUser>>);
+    mockCreateFirestoreBook.mockResolvedValue({
+      id: "book-1",
+      title: "Clean Code",
+      author: "Robert Martin",
+      slug: "clean-code",
+      coverImage: null,
+      startedAt: null,
+      finishedAt: null,
+      summary: null,
+      createdAt: new Date("2026-08-01"),
+      updatedAt: new Date("2026-08-01"),
+    });
+
+    const response = await POST(createPostRequest({ title: "Clean Code", author: "Robert Martin" }));
+
+    expect(response.status).toBe(201);
+    expect(mockCreateFirestoreBook).toHaveBeenCalledWith(firestore, {
+      title: "Clean Code",
+      author: "Robert Martin",
+      coverImage: null,
+      startedAt: null,
+      finishedAt: null,
+      summary: null,
+    });
+    expect(mockPrisma.book.create).not.toHaveBeenCalled();
+    expect(mockSyncFirestoreBookFromPrisma).not.toHaveBeenCalled();
+    expect(mockRevalidatePath).toHaveBeenCalledWith("/books");
+  });
+
   it("title 없이 요청 시 400을 받는다", async () => {
     mockGetAuthUser.mockResolvedValue({ id: "user-1" } as Awaited<ReturnType<typeof getAuthUser>>);
 
@@ -274,6 +324,42 @@ describe("GET /api/books/[id]", () => {
     });
 
     expect(response.status).toBe(404);
+  });
+
+  it("Firestore가 활성화되면 책 수정이 Prisma를 거치지 않는다", async () => {
+    const firestore = {} as ReturnType<typeof getAdminFirestore>;
+    mockIsFirestoreContentBackendEnabled.mockReturnValue(true);
+    mockGetAdminFirestore.mockReturnValue(firestore);
+    mockGetAuthUser.mockResolvedValue({ id: "user-1" } as Awaited<ReturnType<typeof getAuthUser>>);
+    mockUpdateFirestoreBook.mockResolvedValue({
+      id: "book-1",
+      title: "New Title",
+      author: "New Author",
+      slug: "old-title",
+      coverImage: null,
+      startedAt: null,
+      finishedAt: null,
+      summary: null,
+      createdAt: new Date("2026-08-01"),
+      updatedAt: new Date("2026-08-02"),
+    });
+
+    const { PUT } = await import("@/app/api/books/[id]/route");
+    const response = await PUT(createPutRequest("book-1", { title: "New Title", author: "New Author" }), {
+      params: Promise.resolve({ id: "book-1" }),
+    });
+
+    expect(response.status).toBe(200);
+    expect(mockUpdateFirestoreBook).toHaveBeenCalledWith(firestore, "book-1", {
+      title: "New Title",
+      author: "New Author",
+      coverImage: undefined,
+      startedAt: null,
+      finishedAt: null,
+      summary: undefined,
+    });
+    expect(mockPrisma.book.findUnique).not.toHaveBeenCalled();
+    expect(mockPrisma.book.update).not.toHaveBeenCalled();
   });
 
   it("Firestore가 활성화되면 책 상세를 Firestore에서 조회한다", async () => {
@@ -373,6 +459,21 @@ describe("PUT /api/books/[id]", () => {
     const response = await PUT(request, { params: Promise.resolve({ id: "nonexistent" }) });
 
     expect(response.status).toBe(404);
+  });
+
+  it("Firestore가 활성화되면 책과 관계를 Firestore에서 삭제한다", async () => {
+    const firestore = {} as ReturnType<typeof getAdminFirestore>;
+    mockIsFirestoreContentBackendEnabled.mockReturnValue(true);
+    mockGetAdminFirestore.mockReturnValue(firestore);
+    mockGetAuthUser.mockResolvedValue({ id: "user-1" } as Awaited<ReturnType<typeof getAuthUser>>);
+    mockDeleteFirestoreBook.mockResolvedValue(true);
+
+    const { DELETE } = await import("@/app/api/books/[id]/route");
+    const response = await DELETE(createDeleteRequest("book-1"), { params: Promise.resolve({ id: "book-1" }) });
+
+    expect(response.status).toBe(204);
+    expect(mockDeleteFirestoreBook).toHaveBeenCalledWith(firestore, "book-1");
+    expect(mockPrisma.book.delete).not.toHaveBeenCalled();
   });
 });
 

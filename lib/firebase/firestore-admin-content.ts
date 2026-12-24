@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { Timestamp, type DocumentData, type Firestore } from "firebase-admin/firestore";
+import type { FirestoreBook, FirestorePage } from "@/lib/firebase/firestore-content";
 
 export interface FirestoreCustomSnippet {
   id: string;
@@ -39,6 +40,15 @@ export interface FirestoreAiKnowledgePreset {
   references: FirestoreAiKnowledgeReference[];
 }
 
+export interface FirestoreSeriesRecord {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 function toDate(value: unknown, model = "CustomSnippet"): Date {
   if (value instanceof Timestamp) return value.toDate();
   if (value instanceof Date) return value;
@@ -47,6 +57,55 @@ function toDate(value: unknown, model = "CustomSnippet"): Date {
 
 function toNullableDate(value: unknown, model: string): Date | null {
   return value === null || value === undefined ? null : toDate(value, model);
+}
+
+function toFirestoreBookRecord(id: string, data: DocumentData): FirestoreBook {
+  if (typeof data.title !== "string" || typeof data.author !== "string" || typeof data.slug !== "string") {
+    throw new Error("Firestore Book has invalid title, author, or slug fields.");
+  }
+
+  return {
+    id,
+    title: data.title,
+    author: data.author,
+    slug: data.slug,
+    coverImage: typeof data.coverImage === "string" ? data.coverImage : null,
+    startedAt: toNullableDate(data.startedAt, "Book"),
+    finishedAt: toNullableDate(data.finishedAt, "Book"),
+    summary: typeof data.summary === "string" ? data.summary : null,
+    createdAt: toDate(data.createdAt, "Book"),
+    updatedAt: toDate(data.updatedAt, "Book"),
+  };
+}
+
+function toFirestorePageRecord(id: string, data: DocumentData): FirestorePage {
+  if (typeof data.slug !== "string" || typeof data.title !== "string" || typeof data.content !== "string") {
+    throw new Error("Firestore Page has invalid slug, title, or content fields.");
+  }
+
+  return {
+    id,
+    slug: data.slug,
+    title: data.title,
+    content: data.content,
+    createdAt: toDate(data.createdAt, "Page"),
+    updatedAt: toDate(data.updatedAt, "Page"),
+  };
+}
+
+function toFirestoreSeriesRecord(id: string, data: DocumentData): FirestoreSeriesRecord {
+  if (typeof data.name !== "string" || typeof data.slug !== "string") {
+    throw new Error("Firestore Series has invalid name or slug fields.");
+  }
+
+  return {
+    id,
+    name: data.name,
+    slug: data.slug,
+    description: typeof data.description === "string" ? data.description : null,
+    createdAt: toDate(data.createdAt, "Series"),
+    updatedAt: toDate(data.updatedAt, "Series"),
+  };
 }
 
 function toCustomSnippet(id: string, data: DocumentData): FirestoreCustomSnippet {
@@ -135,9 +194,82 @@ function tagSlug(tagName: string): string {
   );
 }
 
-function tagUniqueKeyPath(namespace: "tags.name" | "tags.slug", value: string): string {
+function contentUniqueKeyPath(namespace: string, value: string): string {
   const digest = createHash("sha256").update(`${namespace}\0${value}`).digest("hex").slice(0, 40);
   return `uniqueKeys/${namespace}-${digest}`;
+}
+
+function tagUniqueKeyPath(namespace: "tags.name" | "tags.slug", value: string): string {
+  return contentUniqueKeyPath(namespace, value);
+}
+
+async function createUniqueContentDocument(
+  db: Firestore,
+  collection: "books" | "series",
+  namespace: "books.slug" | "series.slug",
+  slug: string,
+  data: DocumentData
+): Promise<string | null> {
+  const reference = db.collection(collection).doc();
+  const uniqueKey = db.doc(contentUniqueKeyPath(namespace, slug));
+  return db.runTransaction(async (transaction) => {
+    const keySnapshot = await transaction.get(uniqueKey);
+    if (keySnapshot.exists) return null;
+    transaction.create(reference, { id: reference.id, ...data });
+    transaction.create(uniqueKey, { namespace, value: slug, collection, entityId: reference.id });
+    return reference.id;
+  });
+}
+
+async function updateUniqueContentDocument(
+  db: Firestore,
+  collection: "books" | "series",
+  namespace: "books.slug" | "series.slug",
+  id: string,
+  slug: string,
+  updates: DocumentData
+): Promise<DocumentData | null> {
+  const reference = db.doc(`${collection}/${id}`);
+  const uniqueKey = db.doc(contentUniqueKeyPath(namespace, slug));
+  return db.runTransaction(async (transaction) => {
+    const [documentSnapshot, keySnapshot] = await Promise.all([transaction.get(reference), transaction.get(uniqueKey)]);
+    if (!documentSnapshot.exists) return null;
+    if (keySnapshot.exists && keySnapshot.get("entityId") !== id) return null;
+
+    const next = { ...documentSnapshot.data(), ...updates };
+    transaction.set(reference, next);
+    if (!keySnapshot.exists) transaction.create(uniqueKey, { namespace, value: slug, collection, entityId: id });
+    return next;
+  });
+}
+
+async function deleteUniqueContentDocument(
+  db: Firestore,
+  collection: "books" | "series",
+  namespace: "books.slug" | "series.slug",
+  id: string,
+  slug: string
+): Promise<boolean> {
+  const reference = db.doc(`${collection}/${id}`);
+  const uniqueKey = db.doc(contentUniqueKeyPath(namespace, slug));
+  return db.runTransaction(async (transaction) => {
+    const [documentSnapshot, keySnapshot] = await Promise.all([transaction.get(reference), transaction.get(uniqueKey)]);
+    if (!documentSnapshot.exists) return false;
+    transaction.delete(reference);
+    if (keySnapshot.exists && keySnapshot.get("entityId") === id) transaction.delete(uniqueKey);
+    return true;
+  });
+}
+
+async function clearPostReference(db: Firestore, field: "bookId" | "seriesId", id: string): Promise<void> {
+  const snapshot = await db.collection("posts").where(field, "==", id).get();
+  for (let index = 0; index < snapshot.docs.length; index += 500) {
+    const batch = db.batch();
+    for (const document of snapshot.docs.slice(index, index + 500)) {
+      batch.update(document.ref, { [field]: null });
+    }
+    await batch.commit();
+  }
 }
 
 async function resolveFirestoreDraftTagIds(db: Firestore, names: string[]): Promise<string[]> {
@@ -478,4 +610,149 @@ export async function deleteFirestoreAiKnowledgeReference(
   if (!snapshot.exists) return false;
   await reference.delete();
   return true;
+}
+
+export async function createFirestoreBook(
+  db: Firestore,
+  input: {
+    title: string;
+    author: string;
+    coverImage: string | null;
+    startedAt: Date | null;
+    finishedAt: Date | null;
+    summary: string | null;
+  }
+): Promise<FirestoreBook> {
+  const baseSlug = input.title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const now = new Date();
+
+  for (let suffix = 1; ; suffix += 1) {
+    const slug = suffix === 1 ? baseSlug : `${baseSlug}-${suffix}`;
+    const id = await createUniqueContentDocument(db, "books", "books.slug", slug, {
+      ...input,
+      slug,
+      createdAt: now,
+      updatedAt: now,
+    });
+    if (id) return toFirestoreBookRecord(id, { id, ...input, slug, createdAt: now, updatedAt: now });
+  }
+}
+
+export async function updateFirestoreBook(
+  db: Firestore,
+  id: string,
+  updates: {
+    title?: string;
+    author?: string;
+    coverImage?: string | null;
+    startedAt?: Date | null;
+    finishedAt?: Date | null;
+    summary?: string | null;
+  }
+): Promise<FirestoreBook | null> {
+  const snapshot = await db.doc(`books/${id}`).get();
+  if (!snapshot.exists) return null;
+  const slug = snapshot.get("slug");
+  if (typeof slug !== "string") throw new Error("Firestore Book has an invalid slug field.");
+
+  const next = await updateUniqueContentDocument(db, "books", "books.slug", id, slug, {
+    ...Object.fromEntries(Object.entries(updates).filter(([, value]) => value !== undefined)),
+    updatedAt: new Date(),
+  });
+  return next ? toFirestoreBookRecord(id, next) : null;
+}
+
+export async function deleteFirestoreBook(db: Firestore, id: string): Promise<boolean> {
+  const snapshot = await db.doc(`books/${id}`).get();
+  if (!snapshot.exists) return false;
+  const slug = snapshot.get("slug");
+  if (typeof slug !== "string") throw new Error("Firestore Book has an invalid slug field.");
+  await clearPostReference(db, "bookId", id);
+  return deleteUniqueContentDocument(db, "books", "books.slug", id, slug);
+}
+
+export async function createFirestoreSeries(
+  db: Firestore,
+  input: { name: string; slug: string; description: string | null }
+): Promise<FirestoreSeriesRecord | null> {
+  const now = new Date();
+  const id = await createUniqueContentDocument(db, "series", "series.slug", input.slug, {
+    ...input,
+    createdAt: now,
+    updatedAt: now,
+  });
+  if (!id) return null;
+  return toFirestoreSeriesRecord(id, { id, ...input, createdAt: now, updatedAt: now });
+}
+
+export async function updateFirestoreSeries(
+  db: Firestore,
+  id: string,
+  updates: { name?: string; description?: string | null }
+): Promise<FirestoreSeriesRecord | null> {
+  const snapshot = await db.doc(`series/${id}`).get();
+  if (!snapshot.exists) return null;
+  const slug = snapshot.get("slug");
+  if (typeof slug !== "string") throw new Error("Firestore Series has an invalid slug field.");
+
+  const next = await updateUniqueContentDocument(db, "series", "series.slug", id, slug, {
+    ...Object.fromEntries(Object.entries(updates).filter(([, value]) => value !== undefined)),
+    updatedAt: new Date(),
+  });
+  return next ? toFirestoreSeriesRecord(id, next) : null;
+}
+
+export async function deleteFirestoreSeries(db: Firestore, id: string): Promise<boolean> {
+  const snapshot = await db.doc(`series/${id}`).get();
+  if (!snapshot.exists) return false;
+  const slug = snapshot.get("slug");
+  if (typeof slug !== "string") throw new Error("Firestore Series has an invalid slug field.");
+  await clearPostReference(db, "seriesId", id);
+  return deleteUniqueContentDocument(db, "series", "series.slug", id, slug);
+}
+
+export async function upsertFirestorePageBySlug(
+  db: Firestore,
+  input: { slug: string; title: string; content: string }
+): Promise<FirestorePage> {
+  const key = db.doc(contentUniqueKeyPath("pages.slug", input.slug));
+  const matchingPages = await db.collection("pages").where("slug", "==", input.slug).limit(1).get();
+  const fallbackId = matchingPages.docs[0]?.id;
+  const newReference = db.collection("pages").doc();
+  const now = new Date();
+
+  const page = await db.runTransaction(async (transaction) => {
+    const keySnapshot = await transaction.get(key);
+    const entityId = keySnapshot.exists ? keySnapshot.get("entityId") : (fallbackId ?? newReference.id);
+    if (typeof entityId !== "string" || entityId.length === 0) {
+      throw new Error("Firestore Page unique key has an invalid entityId.");
+    }
+
+    const reference = db.doc(`pages/${entityId}`);
+    const documentSnapshot = await transaction.get(reference);
+    const current = documentSnapshot.data();
+    const next = {
+      id: entityId,
+      slug: input.slug,
+      title: input.title,
+      content: input.content,
+      createdAt: current?.createdAt ?? now,
+      updatedAt: now,
+    };
+    transaction.set(reference, next);
+    if (!keySnapshot.exists) {
+      transaction.create(key, {
+        namespace: "pages.slug",
+        value: input.slug,
+        collection: "pages",
+        entityId,
+      });
+    }
+    return next;
+  });
+
+  return toFirestorePageRecord(page.id, page);
 }

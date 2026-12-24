@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { readDetailCacheSnapshot, invalidateDetailChanges } from "@/lib/detail-cache";
 import { prisma } from "@/lib/prisma";
 import { getAuthUser } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api/errors";
+import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { deleteFirestoreSeries, updateFirestoreSeries } from "@/lib/firebase/firestore-admin-content";
 import { syncFirestoreSeriesFromPrisma } from "@/lib/firebase/firestore-content-sync";
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -15,6 +18,19 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const { id } = await params;
     const body = await request.json();
     const { name, description } = body;
+
+    if (isFirestoreContentBackendEnabled()) {
+      const series = await updateFirestoreSeries(getAdminFirestore(), id, {
+        ...(name && { name }),
+        ...(description !== undefined && { description }),
+      });
+      if (!series) return ApiError.notFound("Series").toResponse();
+      revalidatePath("/series");
+      revalidatePath("/series/[slug]", "page");
+      revalidatePath("/posts/[slug]", "page");
+      revalidatePath("/short/[slug]", "page");
+      return NextResponse.json(series);
+    }
 
     const before = await readDetailCacheSnapshot();
     const series = await prisma.series.update({
@@ -43,6 +59,16 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     }
 
     const { id } = await params;
+
+    if (isFirestoreContentBackendEnabled()) {
+      const deleted = await deleteFirestoreSeries(getAdminFirestore(), id);
+      if (!deleted) return ApiError.notFound("Series").toResponse();
+      revalidatePath("/series");
+      revalidatePath("/series/[slug]", "page");
+      revalidatePath("/posts/[slug]", "page");
+      revalidatePath("/short/[slug]", "page");
+      return NextResponse.json({ success: true });
+    }
 
     const before = await readDetailCacheSnapshot();
     await prisma.series.delete({
