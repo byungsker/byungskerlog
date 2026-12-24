@@ -1,10 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
+const mockGetAdminFirestore = vi.hoisted(() => vi.fn());
+const mockIsFirestoreAnalyticsEnabled = vi.hoisted(() => vi.fn(() => false));
+const mockGetFirestorePostViewerPage = vi.hoisted(() => vi.fn());
+
 vi.mock("@/lib/prisma", async () => {
   const { mockPrisma } = await import("../mocks/prisma");
   return { prisma: mockPrisma };
 });
+vi.mock("@/lib/firebase/admin", () => ({
+  getAdminFirestore: mockGetAdminFirestore,
+  isFirestoreAnalyticsEnabled: mockIsFirestoreAnalyticsEnabled,
+}));
+vi.mock("@/lib/firebase/firestore-analytics", () => ({
+  getFirestorePostViewerPage: mockGetFirestorePostViewerPage,
+}));
 
 vi.mock("@/lib/auth", () => ({
   getAuthUser: vi.fn(),
@@ -27,6 +38,9 @@ describe("관리자 게시글 조회 기록 GET /api/posts/[id]/viewers", () => 
     resetPrismaMocks();
     mockGetAuthUser.mockReset();
     mockIsAuthorizedAdmin.mockReset();
+    mockGetAdminFirestore.mockReset();
+    mockIsFirestoreAnalyticsEnabled.mockReset().mockReturnValue(false);
+    mockGetFirestorePostViewerPage.mockReset();
   });
 
   it("비로그인 사용자는 조회 IP를 볼 수 없다", async () => {
@@ -135,5 +149,45 @@ describe("관리자 게시글 조회 기록 GET /api/posts/[id]/viewers", () => 
     expect(response.status).toBe(200);
     expect(data.pagination).toMatchObject({ page: 1, limit: 100, total: 5, totalPages: 1 });
     expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(2);
+  });
+
+  it("Firestore analytics가 활성화되면 상세 조회 기록을 Firestore에서 반환한다", async () => {
+    const firestore = {};
+    mockGetAuthUser.mockResolvedValue({ id: "admin-1" } as Awaited<ReturnType<typeof getAuthUser>>);
+    mockIsAuthorizedAdmin.mockReturnValue(true);
+    mockIsFirestoreAnalyticsEnabled.mockReturnValue(true);
+    mockGetAdminFirestore.mockReturnValue(firestore);
+    mockGetFirestorePostViewerPage.mockResolvedValue({
+      post: { id: "post-1", title: "테스트 포스트" },
+      summary: {
+        uniqueVisitorCount: 3,
+        uniqueIpCount: 2,
+        viewRecords: 5,
+        viewRecordsWithIp: 4,
+        viewRecordsWithoutIp: 1,
+      },
+      records: [
+        {
+          ipAddress: "203.0.113.7",
+          visitorId: "visitor-1",
+          userAgent: "Mozilla/5.0 (Test Browser)",
+          viewedAt: new Date("2026-08-26T01:00:00.000Z"),
+        },
+      ],
+      pagination: { page: 2, limit: 25, total: 30, totalPages: 2 },
+    });
+
+    const response = await GET(createRequest("/api/posts/post-1/viewers?page=2&limit=25"), {
+      params: Promise.resolve({ id: "post-1" }),
+    });
+    const data = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(data.post).toEqual({ id: "post-1", title: "테스트 포스트" });
+    expect(data.summary.uniqueVisitorCount).toBe(3);
+    expect(data.records[0].viewedAt).toBe("2026-08-26T01:00:00.000Z");
+    expect(mockGetFirestorePostViewerPage).toHaveBeenCalledWith(firestore, "post-1", { page: 2, limit: 25 });
+    expect(mockPrisma.post.findUnique).not.toHaveBeenCalled();
+    expect(mockPrisma.$queryRaw).not.toHaveBeenCalled();
   });
 });

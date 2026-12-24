@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { getAuthUser, isAuthorizedAdmin } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api/errors";
 import { validVisitorIdentitySql, visitorIdentitySql } from "@/lib/analytics/post-view-stats";
+import { getAdminFirestore, isFirestoreAnalyticsEnabled } from "@/lib/firebase/admin";
+import { getFirestorePostViewerPage } from "@/lib/firebase/firestore-analytics";
 
 const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 100;
@@ -54,6 +56,13 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const searchParams = request.nextUrl.searchParams;
     const requestedPage = parsePositiveInteger(searchParams.get("page"), 1);
     const limit = parsePositiveInteger(searchParams.get("limit"), DEFAULT_LIMIT, MAX_LIMIT);
+
+    if (isFirestoreAnalyticsEnabled()) {
+      const result = await getFirestorePostViewerPage(getAdminFirestore(), id, { page: requestedPage, limit });
+      if (!result) throw ApiError.notFound("Post");
+      return NextResponse.json(result, { headers: { "Cache-Control": "private, no-store" } });
+    }
+
     const validIpSql = Prisma.sql`
       NULLIF(TRIM("ipAddress"), '') IS NOT NULL
       AND TRIM("ipAddress") <> 'unknown'

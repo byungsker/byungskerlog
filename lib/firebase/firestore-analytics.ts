@@ -18,6 +18,24 @@ export interface FirestoreReadingStats {
   averageDepth: number;
 }
 
+export interface FirestorePostViewerPage {
+  post: { id: string; title: string };
+  summary: {
+    uniqueVisitorCount: number;
+    uniqueIpCount: number;
+    viewRecords: number;
+    viewRecordsWithIp: number;
+    viewRecordsWithoutIp: number;
+  };
+  records: Array<{
+    ipAddress: string | null;
+    visitorId: string | null;
+    userAgent: string | null;
+    viewedAt: Date;
+  }>;
+  pagination: { page: number; limit: number; total: number; totalPages: number };
+}
+
 interface PostViewSource {
   postId: string;
   visitorId: string | null;
@@ -231,6 +249,64 @@ export async function getFirestoreDistinctVisitorCounts(
   dateRange?: FirestoreDateRange
 ): Promise<number> {
   return aggregateCount(applyDateRange(db.collection("uniqueVisitors"), dateRange));
+}
+
+export async function getFirestorePostViewerPage(
+  db: Firestore,
+  postId: string,
+  input: { page: number; limit: number }
+): Promise<FirestorePostViewerPage | null> {
+  const postSnapshot = await db.doc(`posts/${postId}`).get();
+  if (!postSnapshot.exists) return null;
+  const postData = postSnapshot.data();
+  if (!postData || typeof postData.title !== "string") {
+    throw new Error("Firestore Post has an invalid title field.");
+  }
+
+  const viewSnapshot = await db.collection("postViews").where("postId", "==", postId).get();
+  const identities = new Set<string>();
+  const ipAddresses = new Set<string>();
+  const records = viewSnapshot.docs.map((document) => {
+    const source = document.data();
+    const rawIpAddress = typeof source.ipAddress === "string" ? source.ipAddress : null;
+    const ipAddress = rawIpAddress?.trim() || null;
+    const validIpAddress = ipAddress && ipAddress !== "unknown" ? ipAddress : null;
+    const visitorId = typeof source.visitorId === "string" && source.visitorId !== "" ? source.visitorId : null;
+    const identity = visitorId ?? validIpAddress;
+
+    if (identity) identities.add(identity);
+    if (validIpAddress) ipAddresses.add(validIpAddress);
+
+    return {
+      ipAddress,
+      visitorId: typeof source.visitorId === "string" ? source.visitorId.trim() || null : null,
+      userAgent: typeof source.userAgent === "string" ? source.userAgent || null : null,
+      viewedAt: toDate(source.viewedAt),
+    };
+  });
+
+  records.sort((left, right) => right.viewedAt.getTime() - left.viewedAt.getTime());
+  const total = records.length;
+  const totalPages = Math.max(1, Math.ceil(total / input.limit));
+  const page = Math.min(input.page, totalPages);
+  const skip = (page - 1) * input.limit;
+  const viewRecordsWithIp = records.reduce(
+    (count, record) => count + (record.ipAddress && record.ipAddress !== "unknown" ? 1 : 0),
+    0
+  );
+
+  return {
+    post: { id: postId, title: postData.title },
+    summary: {
+      uniqueVisitorCount: identities.size,
+      uniqueIpCount: ipAddresses.size,
+      viewRecords: total,
+      viewRecordsWithIp,
+      viewRecordsWithoutIp: total - viewRecordsWithIp,
+    },
+    records: records.slice(skip, skip + input.limit),
+    pagination: { page, limit: input.limit, total, totalPages },
+  };
 }
 
 export async function upsertFirestoreReadingSession(
