@@ -2,10 +2,18 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAuthUser } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api/errors";
+import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getFirestoreBookById } from "@/lib/firebase/firestore-content";
+import { syncFirestoreBookFromPrisma } from "@/lib/firebase/firestore-content-sync";
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
+
+    if (isFirestoreContentBackendEnabled()) {
+      const book = await getFirestoreBookById(getAdminFirestore(), id);
+      return book ? NextResponse.json(book) : ApiError.notFound("Book").toResponse();
+    }
 
     const book = await prisma.book.findUnique({
       where: { id },
@@ -48,6 +56,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
         summary: body.summary,
       },
     });
+    await syncFirestoreBookFromPrisma(book.id);
 
     return NextResponse.json(book);
   } catch (error) {
@@ -70,6 +79,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     }
 
     await prisma.book.delete({ where: { id } });
+    await syncFirestoreBookFromPrisma(id);
 
     return new NextResponse(null, { status: 204 });
   } catch (error) {

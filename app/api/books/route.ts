@@ -2,9 +2,16 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { handleApiError } from "@/lib/api/errors";
 import { getAuthUser } from "@/lib/auth";
+import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getFirestoreBookList } from "@/lib/firebase/firestore-content";
+import { syncFirestoreBookFromPrisma } from "@/lib/firebase/firestore-content-sync";
 
 export async function GET() {
   try {
+    if (isFirestoreContentBackendEnabled()) {
+      return NextResponse.json(await getFirestoreBookList(getAdminFirestore()));
+    }
+
     const books = await prisma.book.findMany({
       include: {
         _count: {
@@ -55,6 +62,7 @@ export async function POST(request: Request) {
         summary: body.summary || null,
       },
     });
+    await syncFirestoreBookFromPrisma(book.id);
 
     return NextResponse.json(book, { status: 201 });
   } catch (error) {

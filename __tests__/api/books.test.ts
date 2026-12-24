@@ -11,11 +11,38 @@ vi.mock("@/lib/prisma", () => ({
 vi.mock("@/lib/auth", () => ({
   getAuthUser: vi.fn(),
 }));
+vi.mock("@/lib/firebase/admin", () => ({
+  getAdminFirestore: vi.fn(),
+  isFirestoreContentBackendEnabled: vi.fn(() => false),
+}));
+vi.mock("@/lib/firebase/firestore-content", () => ({
+  getFirestoreBookById: vi.fn(),
+  getFirestoreBookList: vi.fn(),
+}));
+vi.mock("@/lib/firebase/firestore-content-sync", () => ({
+  syncFirestoreBookFromPrisma: vi.fn(),
+}));
 
 import { GET, POST } from "@/app/api/books/route";
 import { getAuthUser } from "@/lib/auth";
+import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getFirestoreBookById, getFirestoreBookList } from "@/lib/firebase/firestore-content";
+import { syncFirestoreBookFromPrisma } from "@/lib/firebase/firestore-content-sync";
 
 const mockGetAuthUser = vi.mocked(getAuthUser);
+const mockGetAdminFirestore = vi.mocked(getAdminFirestore);
+const mockIsFirestoreContentBackendEnabled = vi.mocked(isFirestoreContentBackendEnabled);
+const mockGetFirestoreBookById = vi.mocked(getFirestoreBookById);
+const mockGetFirestoreBookList = vi.mocked(getFirestoreBookList);
+const mockSyncFirestoreBookFromPrisma = vi.mocked(syncFirestoreBookFromPrisma);
+
+function resetFirestoreMocks() {
+  mockIsFirestoreContentBackendEnabled.mockReset().mockReturnValue(false);
+  mockGetAdminFirestore.mockReset();
+  mockGetFirestoreBookById.mockReset();
+  mockGetFirestoreBookList.mockReset();
+  mockSyncFirestoreBookFromPrisma.mockReset();
+}
 
 function createPostRequest(body: object): NextRequest {
   return new NextRequest(new URL("/api/books", "http://localhost:3000"), {
@@ -28,6 +55,7 @@ function createPostRequest(body: object): NextRequest {
 describe("GET /api/books", () => {
   beforeEach(() => {
     resetPrismaMocks();
+    resetFirestoreMocks();
   });
 
   it("책 목록을 성공적으로 조회한다", async () => {
@@ -91,11 +119,41 @@ describe("GET /api/books", () => {
     expect(data).toEqual([]);
     expect(mockPrisma.book.findMany).toHaveBeenCalled();
   });
+
+  it("Firestore가 활성화되면 책 목록과 게시글 수를 Firestore에서 조회한다", async () => {
+    const firestore = {} as ReturnType<typeof getAdminFirestore>;
+    mockIsFirestoreContentBackendEnabled.mockReturnValue(true);
+    mockGetAdminFirestore.mockReturnValue(firestore);
+    mockGetFirestoreBookList.mockResolvedValue([
+      {
+        id: "book-1",
+        title: "클린 코드",
+        author: "로버트 C. 마틴",
+        slug: "clean-code",
+        coverImage: null,
+        startedAt: null,
+        finishedAt: null,
+        summary: null,
+        createdAt: new Date("2024-01-01"),
+        updatedAt: new Date("2024-01-01"),
+        _count: { posts: 3 },
+      },
+    ]);
+
+    const response = await GET();
+    const data = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(data[0]._count.posts).toBe(3);
+    expect(mockGetFirestoreBookList).toHaveBeenCalledWith(firestore);
+    expect(mockPrisma.book.findMany).not.toHaveBeenCalled();
+  });
 });
 
 describe("POST /api/books", () => {
   beforeEach(() => {
     resetPrismaMocks();
+    resetFirestoreMocks();
     mockGetAuthUser.mockReset();
   });
 
@@ -124,6 +182,7 @@ describe("POST /api/books", () => {
     expect(response.status).toBe(201);
     expect(data.title).toBe("Clean Code");
     expect(data.slug).toBe("clean-code");
+    expect(mockSyncFirestoreBookFromPrisma).toHaveBeenCalledWith("book-1");
   });
 
   it("인증되지 않은 사용자는 401을 받는다", async () => {
@@ -169,6 +228,7 @@ function createDeleteRequest(id: string): NextRequest {
 describe("GET /api/books/[id]", () => {
   beforeEach(() => {
     resetPrismaMocks();
+    resetFirestoreMocks();
   });
 
   it("책 상세를 성공적으로 조회한다", async () => {
@@ -215,11 +275,40 @@ describe("GET /api/books/[id]", () => {
 
     expect(response.status).toBe(404);
   });
+
+  it("Firestore가 활성화되면 책 상세를 Firestore에서 조회한다", async () => {
+    const firestore = {} as ReturnType<typeof getAdminFirestore>;
+    mockIsFirestoreContentBackendEnabled.mockReturnValue(true);
+    mockGetAdminFirestore.mockReturnValue(firestore);
+    mockGetFirestoreBookById.mockResolvedValue({
+      id: "book-1",
+      title: "클린 코드",
+      author: "로버트 C. 마틴",
+      slug: "clean-code",
+      coverImage: null,
+      startedAt: null,
+      finishedAt: null,
+      summary: null,
+      createdAt: new Date("2024-01-01"),
+      updatedAt: new Date("2024-01-01"),
+      posts: [{ id: "post-1", title: "Chapter 1" }],
+    });
+
+    const { GET: GET_BY_ID } = await import("@/app/api/books/[id]/route");
+    const response = await GET_BY_ID(createGetByIdRequest("book-1"), { params: Promise.resolve({ id: "book-1" }) });
+    const data = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(data.posts).toHaveLength(1);
+    expect(mockGetFirestoreBookById).toHaveBeenCalledWith(firestore, "book-1");
+    expect(mockPrisma.book.findUnique).not.toHaveBeenCalled();
+  });
 });
 
 describe("PUT /api/books/[id]", () => {
   beforeEach(() => {
     resetPrismaMocks();
+    resetFirestoreMocks();
     mockGetAuthUser.mockReset();
   });
 
@@ -262,6 +351,7 @@ describe("PUT /api/books/[id]", () => {
     expect(response.status).toBe(200);
     expect(data.title).toBe("New Title");
     expect(data.author).toBe("New Author");
+    expect(mockSyncFirestoreBookFromPrisma).toHaveBeenCalledWith("book-1");
   });
 
   it("인증되지 않은 사용자는 401을 받는다", async () => {
@@ -289,6 +379,7 @@ describe("PUT /api/books/[id]", () => {
 describe("DELETE /api/books/[id]", () => {
   beforeEach(() => {
     resetPrismaMocks();
+    resetFirestoreMocks();
     mockGetAuthUser.mockReset();
   });
 
@@ -325,6 +416,7 @@ describe("DELETE /api/books/[id]", () => {
     expect(mockPrisma.book.delete).toHaveBeenCalledWith({
       where: { id: "book-1" },
     });
+    expect(mockSyncFirestoreBookFromPrisma).toHaveBeenCalledWith("book-1");
   });
 
   it("인증되지 않은 사용자는 401을 받는다", async () => {

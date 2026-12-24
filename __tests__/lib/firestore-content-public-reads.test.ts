@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { Timestamp, type DocumentData, type Firestore, type QueryDocumentSnapshot } from "firebase-admin/firestore";
 import {
+  getFirestoreBookById,
+  getFirestoreBookBySlug,
+  getFirestoreBookList,
   getFirestoreFeedPosts,
   getFirestoreIndexablePostCount,
   getFirestorePublicTagList,
@@ -126,6 +129,8 @@ function matchesFilter(document: StoredDocument, filter: MockFilter): boolean {
 
 const createdAt = Timestamp.fromDate(new Date("2024-01-01T00:00:00.000Z"));
 const updatedAt = Timestamp.fromDate(new Date("2024-02-01T00:00:00.000Z"));
+const olderFinishedAt = Timestamp.fromDate(new Date("2023-12-01T00:00:00.000Z"));
+const newerFinishedAt = Timestamp.fromDate(new Date("2024-03-01T00:00:00.000Z"));
 
 function makeSeries(id: string, slug: string): StoredDocument {
   return {
@@ -153,6 +158,23 @@ function makePost(
   };
 }
 
+function makeBook(id: string, slug: string, finishedAt: Timestamp | null): StoredDocument {
+  return {
+    id,
+    data: {
+      title: slug,
+      author: "저자",
+      slug,
+      coverImage: null,
+      startedAt: null,
+      finishedAt,
+      summary: null,
+      createdAt,
+      updatedAt,
+    },
+  };
+}
+
 describe("Firestore public reads", () => {
   const series = makeSeries("series-1", "react-series");
   const posts = [
@@ -165,6 +187,85 @@ describe("Firestore public reads", () => {
     }),
     makePost("other-series-post", { slug: "other-post", seriesId: "series-2", published: true }),
   ];
+
+  it("book list counts linked posts and keeps finished-date descending order", async () => {
+    const result = await getFirestoreBookList(
+      makeFirestore({
+        books: [
+          makeBook("book-old", "old-book", olderFinishedAt),
+          makeBook("book-unfinished", "unfinished-book", null),
+          makeBook("book-new", "new-book", newerFinishedAt),
+        ],
+        posts: [
+          { id: "post-1", data: { bookId: "book-old" } },
+          { id: "post-2", data: { bookId: "book-new" } },
+          { id: "post-3", data: { bookId: "book-new" } },
+        ],
+      })
+    );
+
+    expect(result.map((book) => book.slug)).toEqual(["unfinished-book", "new-book", "old-book"]);
+    expect(result.map((book) => book._count.posts)).toEqual([0, 2, 1]);
+  });
+
+  it("book detail reads its related posts in created-date descending order", async () => {
+    const result = await getFirestoreBookBySlug(
+      makeFirestore({
+        books: [makeBook("book-1", "clean-code", newerFinishedAt)],
+        posts: [
+          {
+            id: "post-old",
+            data: {
+              bookId: "book-1",
+              title: "오래된 글",
+              slug: "old-post",
+              excerpt: null,
+              createdAt: Timestamp.fromDate(new Date("2024-01-01T00:00:00.000Z")),
+            },
+          },
+          {
+            id: "post-new",
+            data: {
+              bookId: "book-1",
+              title: "최근 글",
+              slug: "new-post",
+              excerpt: "요약",
+              createdAt: Timestamp.fromDate(new Date("2024-02-01T00:00:00.000Z")),
+            },
+          },
+        ],
+      }),
+      "clean-code"
+    );
+
+    expect(result?.posts.map((post) => post.slug)).toEqual(["new-post", "old-post"]);
+  });
+
+  it("book API detail preserves post scalar fields without Firestore tag references", async () => {
+    const result = await getFirestoreBookById(
+      makeFirestore({
+        books: [makeBook("book-1", "clean-code", newerFinishedAt)],
+        posts: [
+          {
+            id: "post-1",
+            data: {
+              bookId: "book-1",
+              title: "관련 글",
+              slug: "related-post",
+              content: "글 내용",
+              tagIds: ["tag-1"],
+              createdAt,
+              updatedAt,
+            },
+          },
+        ],
+      }),
+      "book-1"
+    );
+
+    expect(result?.posts[0]).toMatchObject({ id: "post-1", title: "관련 글", content: "글 내용" });
+    expect(result?.posts[0]).not.toHaveProperty("tagIds");
+  });
 
   it("series list counts published posts and excludes suppressed slugs", async () => {
     const result = await getFirestorePublicSeriesList(makeFirestore({ series: [series], posts }));

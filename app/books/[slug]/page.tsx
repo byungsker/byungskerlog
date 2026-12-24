@@ -1,17 +1,19 @@
 import { Metadata } from "next";
 import { notFound } from "next/navigation";
-import Image from "next/image";
-import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { getAuthUser } from "@/lib/auth";
 import { BookDetailPageClient } from "./BookDetailPageClient";
 import { siteConfig, siteTitle, siteUrl } from "@/lib/site-config";
+import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getFirestoreBookBySlug } from "@/lib/firebase/firestore-content";
 
 interface BookDetailPageProps {
   params: Promise<{ slug: string }>;
 }
 
 async function getBook(slug: string) {
+  if (isFirestoreContentBackendEnabled()) return getFirestoreBookBySlug(getAdminFirestore(), slug);
+
   return await prisma.book.findUnique({
     where: { slug },
     include: {

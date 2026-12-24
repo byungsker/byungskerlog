@@ -26,6 +26,33 @@ export type SeriesWithPostCount = Prisma.SeriesGetPayload<{
   };
 }>;
 
+export type FirestoreBook = {
+  id: string;
+  title: string;
+  author: string;
+  slug: string;
+  coverImage: string | null;
+  startedAt: Date | null;
+  finishedAt: Date | null;
+  summary: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type FirestoreBookListItem = FirestoreBook & { _count: { posts: number } };
+
+export type FirestoreBookDetail = FirestoreBook & {
+  posts: Array<{
+    id: string;
+    title: string;
+    slug: string;
+    excerpt: string | null;
+    createdAt: Date;
+  }>;
+};
+
+export type FirestoreBookApiDetail = FirestoreBook & { posts: DocumentData[] };
+
 export type FirestoreSeriesPublicPost = {
   id: string;
   slug: string;
@@ -145,6 +172,10 @@ function toDate(value: unknown, field: string): Date {
   throw new Error(`Firestore Post has an invalid ${field} field.`);
 }
 
+function toNullableDate(value: unknown, field: string): Date | null {
+  return value === null || value === undefined ? null : toDate(value, field);
+}
+
 function normalizeFirestoreValue(value: unknown): unknown {
   if (value instanceof Timestamp) return value.toDate();
   if (value instanceof Date) return value;
@@ -169,6 +200,91 @@ function toFirestoreSeries(document: QueryDocumentSnapshot<DocumentData>) {
     createdAt: toDate(source.createdAt, "createdAt"),
     updatedAt: toDate(source.updatedAt, "updatedAt"),
   };
+}
+
+function toFirestoreBookData(id: string, data: DocumentData): FirestoreBook {
+  const source = normalizeFirestoreValue(data) as DocumentData;
+  if (typeof source.title !== "string" || typeof source.author !== "string" || typeof source.slug !== "string") {
+    throw new Error("Firestore Book has invalid title, author, or slug fields.");
+  }
+
+  return {
+    id,
+    title: source.title,
+    author: source.author,
+    slug: source.slug,
+    coverImage: typeof source.coverImage === "string" ? source.coverImage : null,
+    startedAt: toNullableDate(source.startedAt, "startedAt"),
+    finishedAt: toNullableDate(source.finishedAt, "finishedAt"),
+    summary: typeof source.summary === "string" ? source.summary : null,
+    createdAt: toDate(source.createdAt, "createdAt"),
+    updatedAt: toDate(source.updatedAt, "updatedAt"),
+  };
+}
+
+function toFirestoreBook(document: QueryDocumentSnapshot<DocumentData>): FirestoreBook {
+  return toFirestoreBookData(document.id, document.data());
+}
+
+async function getFirestoreBookPosts(db: Firestore, bookId: string): Promise<FirestoreBookDetail["posts"]> {
+  const snapshot = await db.collection("posts").where("bookId", "==", bookId).orderBy("createdAt", "desc").get();
+
+  return snapshot.docs.map((document) => {
+    const source = normalizeFirestoreValue(document.data()) as DocumentData;
+    if (typeof source.title !== "string" || typeof source.slug !== "string") {
+      throw new Error("Firestore Book Post has invalid title or slug fields.");
+    }
+    return {
+      id: document.id,
+      title: source.title,
+      slug: source.slug,
+      excerpt: typeof source.excerpt === "string" ? source.excerpt : null,
+      createdAt: toDate(source.createdAt, "createdAt"),
+    };
+  });
+}
+
+export async function getFirestoreBookList(db: Firestore): Promise<FirestoreBookListItem[]> {
+  const snapshot = await db.collection("books").get();
+  const books = await Promise.all(
+    snapshot.docs.map(async (document) => {
+      const book = toFirestoreBook(document);
+      const postsCount = await db.collection("posts").where("bookId", "==", document.id).count().get();
+      return { ...book, _count: { posts: postsCount.data().count } };
+    })
+  );
+
+  return books.sort((left, right) => {
+    if (left.finishedAt === null) return right.finishedAt === null ? 0 : -1;
+    if (right.finishedAt === null) return 1;
+    return right.finishedAt.getTime() - left.finishedAt.getTime();
+  });
+}
+
+export async function getFirestoreBookById(db: Firestore, id: string): Promise<FirestoreBookApiDetail | null> {
+  const snapshot = await db.doc(`books/${id}`).get();
+  if (!snapshot.exists) return null;
+  const book = toFirestoreBookData(snapshot.id, snapshot.data() ?? {});
+  const postsSnapshot = await db.collection("posts").where("bookId", "==", id).get();
+  const posts = postsSnapshot.docs.map((document) => {
+    const source = normalizeFirestoreValue(document.data()) as DocumentData;
+    const post = Object.fromEntries(Object.entries(source).filter(([key]) => key !== "tagIds"));
+    return {
+      ...post,
+      id: document.id,
+      createdAt: toDate(source.createdAt, "createdAt"),
+      updatedAt: toDate(source.updatedAt, "updatedAt"),
+    };
+  });
+  return { ...book, posts };
+}
+
+export async function getFirestoreBookBySlug(db: Firestore, slug: string): Promise<FirestoreBookDetail | null> {
+  const snapshot = await db.collection("books").where("slug", "==", slug).limit(1).get();
+  const document = snapshot.docs[0];
+  if (!document) return null;
+  const book = toFirestoreBook(document);
+  return { ...book, posts: await getFirestoreBookPosts(db, document.id) };
 }
 
 async function getFirestoreSeriesPostDocuments(
