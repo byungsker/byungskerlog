@@ -20,10 +20,33 @@ export interface FirestoreDraft {
   updatedAt: Date;
 }
 
-function toDate(value: unknown): Date {
+export interface FirestoreAiKnowledgeReference {
+  id: string;
+  title: string;
+  content: string;
+  presetId: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface FirestoreAiKnowledgePreset {
+  id: string;
+  name: string;
+  instruction: string;
+  lastUsedAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+  references: FirestoreAiKnowledgeReference[];
+}
+
+function toDate(value: unknown, model = "CustomSnippet"): Date {
   if (value instanceof Timestamp) return value.toDate();
   if (value instanceof Date) return value;
-  throw new Error("Firestore CustomSnippet has an invalid date field.");
+  throw new Error(`Firestore ${model} has an invalid date field.`);
+}
+
+function toNullableDate(value: unknown, model: string): Date | null {
+  return value === null || value === undefined ? null : toDate(value, model);
 }
 
 function toCustomSnippet(id: string, data: DocumentData): FirestoreCustomSnippet {
@@ -55,6 +78,49 @@ function toDraft(id: string, data: DocumentData): FirestoreDraft {
     createdAt: toDate(data.createdAt),
     updatedAt: toDate(data.updatedAt),
   };
+}
+
+function toAiKnowledgeReference(id: string, presetId: string, data: DocumentData): FirestoreAiKnowledgeReference {
+  if (typeof data.title !== "string" || typeof data.content !== "string") {
+    throw new Error("Firestore AIKnowledgeReference has invalid title or content fields.");
+  }
+
+  return {
+    id,
+    title: data.title,
+    content: data.content,
+    presetId,
+    createdAt: toDate(data.createdAt, "AIKnowledgeReference"),
+    updatedAt: toDate(data.updatedAt, "AIKnowledgeReference"),
+  };
+}
+
+function toAiKnowledgePreset(
+  id: string,
+  data: DocumentData,
+  references: FirestoreAiKnowledgeReference[] = []
+): FirestoreAiKnowledgePreset {
+  if (typeof data.name !== "string" || typeof data.instruction !== "string") {
+    throw new Error("Firestore AIKnowledgePreset has invalid name or instruction fields.");
+  }
+
+  return {
+    id,
+    name: data.name,
+    instruction: data.instruction,
+    lastUsedAt: toNullableDate(data.lastUsedAt, "AIKnowledgePreset"),
+    createdAt: toDate(data.createdAt, "AIKnowledgePreset"),
+    updatedAt: toDate(data.updatedAt, "AIKnowledgePreset"),
+    references,
+  };
+}
+
+async function getFirestoreAiKnowledgeReferences(
+  db: Firestore,
+  presetId: string
+): Promise<FirestoreAiKnowledgeReference[]> {
+  const snapshot = await db.collection(`aiKnowledgePresets/${presetId}/references`).orderBy("createdAt", "asc").get();
+  return snapshot.docs.map((document) => toAiKnowledgeReference(document.id, presetId, document.data()));
 }
 
 function tagSlug(tagName: string): string {
@@ -256,6 +322,158 @@ export async function updateFirestoreDraft(
 
 export async function deleteFirestoreDraft(db: Firestore, id: string): Promise<boolean> {
   const reference = db.doc(`drafts/${id}`);
+  const snapshot = await reference.get();
+  if (!snapshot.exists) return false;
+  await reference.delete();
+  return true;
+}
+
+export async function getFirestoreAiKnowledgePresets(db: Firestore): Promise<FirestoreAiKnowledgePreset[]> {
+  const snapshot = await db.collection("aiKnowledgePresets").get();
+  const presets = await Promise.all(
+    snapshot.docs.map(async (document) => {
+      const references = await getFirestoreAiKnowledgeReferences(db, document.id);
+      return toAiKnowledgePreset(document.id, document.data(), references);
+    })
+  );
+
+  return presets.sort((left, right) => {
+    if (left.lastUsedAt === null && right.lastUsedAt !== null) return -1;
+    if (left.lastUsedAt !== null && right.lastUsedAt === null) return 1;
+    const lastUsedDifference = (right.lastUsedAt?.getTime() ?? 0) - (left.lastUsedAt?.getTime() ?? 0);
+    return lastUsedDifference || right.createdAt.getTime() - left.createdAt.getTime();
+  });
+}
+
+export async function getFirestoreAiKnowledgePreset(
+  db: Firestore,
+  id: string
+): Promise<FirestoreAiKnowledgePreset | null> {
+  const snapshot = await db.doc(`aiKnowledgePresets/${id}`).get();
+  if (!snapshot.exists) return null;
+  const references = await getFirestoreAiKnowledgeReferences(db, id);
+  return toAiKnowledgePreset(id, snapshot.data()!, references);
+}
+
+export async function createFirestoreAiKnowledgePreset(
+  db: Firestore,
+  input: { name: string; instruction: string }
+): Promise<FirestoreAiKnowledgePreset> {
+  const reference = db.collection("aiKnowledgePresets").doc();
+  const now = new Date();
+  const preset = toAiKnowledgePreset(
+    reference.id,
+    {
+      name: input.name,
+      instruction: input.instruction,
+      lastUsedAt: null,
+      createdAt: now,
+      updatedAt: now,
+    },
+    []
+  );
+
+  await reference.create({
+    id: preset.id,
+    name: preset.name,
+    instruction: preset.instruction,
+    lastUsedAt: preset.lastUsedAt,
+    createdAt: preset.createdAt,
+    updatedAt: preset.updatedAt,
+  });
+  return preset;
+}
+
+export async function updateFirestoreAiKnowledgePreset(
+  db: Firestore,
+  id: string,
+  updates: { name?: string; instruction?: string; lastUsedAt?: Date | null }
+): Promise<FirestoreAiKnowledgePreset | null> {
+  const reference = db.doc(`aiKnowledgePresets/${id}`);
+  const snapshot = await reference.get();
+  if (!snapshot.exists) return null;
+
+  const current = snapshot.data()!;
+  const next = {
+    ...current,
+    ...(updates.name !== undefined && { name: updates.name }),
+    ...(updates.instruction !== undefined && { instruction: updates.instruction }),
+    ...(updates.lastUsedAt !== undefined && { lastUsedAt: updates.lastUsedAt }),
+    updatedAt: new Date(),
+  };
+  await reference.set(next);
+  const references = await getFirestoreAiKnowledgeReferences(db, id);
+  return toAiKnowledgePreset(id, next, references);
+}
+
+export async function deleteFirestoreAiKnowledgePreset(db: Firestore, id: string): Promise<boolean> {
+  const reference = db.doc(`aiKnowledgePresets/${id}`);
+  const snapshot = await reference.get();
+  if (!snapshot.exists) return false;
+  await db.recursiveDelete(reference);
+  return true;
+}
+
+export async function createFirestoreAiKnowledgeReference(
+  db: Firestore,
+  presetId: string,
+  input: { title: string; content: string }
+): Promise<FirestoreAiKnowledgeReference | null> {
+  const presetReference = db.doc(`aiKnowledgePresets/${presetId}`);
+  if (!(await presetReference.get()).exists) return null;
+
+  const reference = db.collection(`aiKnowledgePresets/${presetId}/references`).doc();
+  const now = new Date();
+  const result = toAiKnowledgeReference(reference.id, presetId, {
+    title: input.title,
+    content: input.content,
+    createdAt: now,
+    updatedAt: now,
+  });
+  await reference.create({
+    id: result.id,
+    title: result.title,
+    content: result.content,
+    presetId: result.presetId,
+    createdAt: result.createdAt,
+    updatedAt: result.updatedAt,
+  });
+  return result;
+}
+
+export async function getFirestoreAiKnowledgeReferencesForPreset(
+  db: Firestore,
+  presetId: string
+): Promise<FirestoreAiKnowledgeReference[]> {
+  return getFirestoreAiKnowledgeReferences(db, presetId);
+}
+
+export async function updateFirestoreAiKnowledgeReference(
+  db: Firestore,
+  presetId: string,
+  id: string,
+  updates: { title?: string; content?: string }
+): Promise<FirestoreAiKnowledgeReference | null> {
+  const reference = db.doc(`aiKnowledgePresets/${presetId}/references/${id}`);
+  const snapshot = await reference.get();
+  if (!snapshot.exists) return null;
+
+  const next = {
+    ...snapshot.data(),
+    ...(updates.title !== undefined && { title: updates.title }),
+    ...(updates.content !== undefined && { content: updates.content }),
+    updatedAt: new Date(),
+  };
+  await reference.set(next);
+  return toAiKnowledgeReference(id, presetId, next);
+}
+
+export async function deleteFirestoreAiKnowledgeReference(
+  db: Firestore,
+  presetId: string,
+  id: string
+): Promise<boolean> {
+  const reference = db.doc(`aiKnowledgePresets/${presetId}/references/${id}`);
   const snapshot = await reference.get();
   if (!snapshot.exists) return false;
   await reference.delete();

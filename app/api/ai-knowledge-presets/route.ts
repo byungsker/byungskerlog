@@ -2,9 +2,18 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAuthUser } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api/errors";
+import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import {
+  createFirestoreAiKnowledgePreset,
+  getFirestoreAiKnowledgePresets,
+} from "@/lib/firebase/firestore-admin-content";
 
 export async function GET() {
   try {
+    if (isFirestoreContentBackendEnabled()) {
+      return NextResponse.json(await getFirestoreAiKnowledgePresets(getAdminFirestore()));
+    }
+
     const presets = await prisma.aIKnowledgePreset.findMany({
       orderBy: [{ lastUsedAt: "desc" }, { createdAt: "desc" }],
       include: {
@@ -31,6 +40,11 @@ export async function POST(request: NextRequest) {
 
     if (!name || !instruction) {
       throw ApiError.validationError("name and instruction are required");
+    }
+
+    if (isFirestoreContentBackendEnabled()) {
+      const preset = await createFirestoreAiKnowledgePreset(getAdminFirestore(), { name, instruction });
+      return NextResponse.json(preset, { status: 201 });
     }
 
     const preset = await prisma.aIKnowledgePreset.create({

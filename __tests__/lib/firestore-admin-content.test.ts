@@ -1,12 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 import { Timestamp, type Firestore } from "firebase-admin/firestore";
 import {
+  createFirestoreAiKnowledgePreset,
+  createFirestoreAiKnowledgeReference,
   createFirestoreCustomSnippet,
   createFirestoreDraft,
+  deleteFirestoreAiKnowledgePreset,
+  deleteFirestoreAiKnowledgeReference,
   deleteFirestoreCustomSnippet,
   deleteFirestoreDraft,
+  getFirestoreAiKnowledgePresets,
   getFirestoreDraft,
   getFirestoreCustomSnippets,
+  updateFirestoreAiKnowledgePreset,
+  updateFirestoreAiKnowledgeReference,
   updateFirestoreCustomSnippet,
   updateFirestoreDraft,
 } from "@/lib/firebase/firestore-admin-content";
@@ -152,5 +159,144 @@ describe("Firestore admin content", () => {
     expect(reference.set).toHaveBeenCalledWith(expect.objectContaining({ tagIds: ["tag-1"] }));
     expect(deleted).toBe(true);
     expect(reference.delete).toHaveBeenCalledOnce();
+  });
+
+  it("reads presets with ordered nested references and preserves Prisma ordering", async () => {
+    const createdAt = Timestamp.fromDate(new Date("2026-08-01T00:00:00.000Z"));
+    const usedAt = Timestamp.fromDate(new Date("2026-08-03T00:00:00.000Z"));
+    const referenceDocument = {
+      id: "ref-1",
+      data: () => ({
+        title: "참고",
+        content: "내용",
+        createdAt,
+        updatedAt: createdAt,
+      }),
+    };
+    const rootCollection = {
+      get: vi.fn().mockResolvedValue({
+        docs: [
+          {
+            id: "used",
+            data: () => ({
+              name: "사용한 preset",
+              instruction: "지침",
+              lastUsedAt: usedAt,
+              createdAt,
+              updatedAt: createdAt,
+            }),
+          },
+          {
+            id: "unused",
+            data: () => ({
+              name: "미사용 preset",
+              instruction: "지침",
+              lastUsedAt: null,
+              createdAt,
+              updatedAt: createdAt,
+            }),
+          },
+        ],
+      }),
+    };
+    const referenceCollection = {
+      orderBy: vi.fn().mockReturnValue({ get: vi.fn().mockResolvedValue({ docs: [referenceDocument] }) }),
+    };
+    const firestore = {
+      collection: vi.fn((path: string) => (path === "aiKnowledgePresets" ? rootCollection : referenceCollection)),
+    } as unknown as Firestore;
+
+    const presets = await getFirestoreAiKnowledgePresets(firestore);
+
+    expect(presets.map((preset) => preset.id)).toEqual(["unused", "used"]);
+    expect(presets[1].references).toEqual([
+      {
+        id: "ref-1",
+        title: "참고",
+        content: "내용",
+        presetId: "used",
+        createdAt: createdAt.toDate(),
+        updatedAt: createdAt.toDate(),
+      },
+    ]);
+    expect(referenceCollection.orderBy).toHaveBeenCalledWith("createdAt", "asc");
+  });
+
+  it("creates and updates presets while keeping references out of root documents", async () => {
+    const createdAt = Timestamp.fromDate(new Date("2026-08-01T00:00:00.000Z"));
+    const presetDocument = {
+      get: vi.fn().mockResolvedValue({
+        exists: true,
+        data: () => ({
+          name: "기존",
+          instruction: "기존 지침",
+          lastUsedAt: null,
+          createdAt,
+          updatedAt: createdAt,
+        }),
+      }),
+      set: vi.fn(),
+    };
+    const createdDocument = { id: "preset-new", create: vi.fn() };
+    const firestore = {
+      collection: vi.fn((path: string) =>
+        path === "aiKnowledgePresets"
+          ? { doc: () => createdDocument }
+          : { orderBy: () => ({ get: async () => ({ docs: [] }) }) }
+      ),
+      doc: vi.fn().mockReturnValue(presetDocument),
+    } as unknown as Firestore;
+
+    const created = await createFirestoreAiKnowledgePreset(firestore, { name: "새 preset", instruction: "지침" });
+    const updated = await updateFirestoreAiKnowledgePreset(firestore, "preset-1", { name: "수정" });
+
+    expect(created).toMatchObject({ id: "preset-new", name: "새 preset", instruction: "지침", references: [] });
+    expect(createdDocument.create).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "preset-new", name: "새 preset", instruction: "지침", lastUsedAt: null })
+    );
+    expect(updated).toMatchObject({ id: "preset-1", name: "수정", instruction: "기존 지침", references: [] });
+    expect(presetDocument.set).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "수정", instruction: "기존 지침" })
+    );
+  });
+
+  it("creates, updates, and deletes references under their preset and recursively deletes presets", async () => {
+    const now = Timestamp.fromDate(new Date("2026-08-01T00:00:00.000Z"));
+    const presetDocument = { get: vi.fn().mockResolvedValue({ exists: true, data: () => ({}) }) };
+    const referenceDocument = {
+      id: "ref-new",
+      create: vi.fn(),
+      get: vi.fn().mockResolvedValue({
+        exists: true,
+        data: () => ({ title: "기존", content: "내용", createdAt: now, updatedAt: now }),
+      }),
+      set: vi.fn(),
+      delete: vi.fn(),
+    };
+    const document = vi.fn((path: string) => (path.includes("/references/") ? referenceDocument : presetDocument));
+    const firestore = {
+      collection: vi.fn().mockReturnValue({ doc: () => referenceDocument }),
+      doc: document,
+      recursiveDelete: vi.fn(),
+    } as unknown as Firestore;
+
+    const created = await createFirestoreAiKnowledgeReference(firestore, "preset-1", {
+      title: "새 참고",
+      content: "새 내용",
+    });
+    const updated = await updateFirestoreAiKnowledgeReference(firestore, "preset-1", "ref-new", { title: "수정" });
+    const deletedReference = await deleteFirestoreAiKnowledgeReference(firestore, "preset-1", "ref-new");
+    const deletedPreset = await deleteFirestoreAiKnowledgePreset(firestore, "preset-1");
+
+    expect(created).toMatchObject({ id: "ref-new", presetId: "preset-1", title: "새 참고" });
+    expect(updated).toMatchObject({ id: "ref-new", presetId: "preset-1", title: "수정", content: "내용" });
+    expect(deletedReference).toBe(true);
+    expect(deletedPreset).toBe(true);
+    expect(referenceDocument.create).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "ref-new", presetId: "preset-1", title: "새 참고" })
+    );
+    expect(referenceDocument.set).toHaveBeenCalledWith(expect.objectContaining({ title: "수정" }));
+    expect(referenceDocument.delete).toHaveBeenCalledOnce();
+    expect(firestore.recursiveDelete).toHaveBeenCalledWith(presetDocument);
   });
 });

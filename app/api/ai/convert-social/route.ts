@@ -5,6 +5,11 @@ import { ApiError, handleApiError } from "@/lib/api/errors";
 import { getAuthUser } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { prisma } from "@/lib/prisma";
+import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import {
+  getFirestoreAiKnowledgePreset,
+  updateFirestoreAiKnowledgePreset,
+} from "@/lib/firebase/firestore-admin-content";
 
 const LINKEDIN_CHAR_LIMIT = 3000;
 const THREADS_CHAR_LIMIT = 500;
@@ -48,19 +53,29 @@ export async function POST(request: NextRequest) {
       throw ApiError.validationError("사전 지식을 선택해주세요.");
     }
 
-    const preset = await prisma.aIKnowledgePreset.findUnique({
-      where: { id: presetId },
-      include: { references: true },
-    });
+    const usesFirestore = isFirestoreContentBackendEnabled();
+    const preset = usesFirestore
+      ? await getFirestoreAiKnowledgePreset(getAdminFirestore(), presetId)
+      : await prisma.aIKnowledgePreset.findUnique({
+          where: { id: presetId },
+          include: { references: true },
+        });
 
     if (!preset) {
       throw ApiError.notFound("사전 지식");
     }
 
-    await prisma.aIKnowledgePreset.update({
-      where: { id: presetId },
-      data: { lastUsedAt: new Date() },
-    });
+    if (usesFirestore) {
+      const updatedPreset = await updateFirestoreAiKnowledgePreset(getAdminFirestore(), presetId, {
+        lastUsedAt: new Date(),
+      });
+      if (!updatedPreset) throw ApiError.notFound("사전 지식");
+    } else {
+      await prisma.aIKnowledgePreset.update({
+        where: { id: presetId },
+        data: { lastUsedAt: new Date() },
+      });
+    }
 
     const referenceContext =
       preset.references.length > 0
