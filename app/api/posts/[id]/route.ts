@@ -8,6 +8,7 @@ import { ApiError, handleApiError } from "@/lib/api/errors";
 import { buildPostTagsPayload } from "@/lib/server/post-tags";
 import { getAdminFirestore, isFirestoreAnalyticsEnabled } from "@/lib/firebase/admin";
 import { deleteFirestorePostAnalytics } from "@/lib/firebase/firestore-analytics";
+import { syncFirestorePostFromPrisma, syncFirestorePostsFromPrisma } from "@/lib/firebase/firestore-content-sync";
 
 function getUniqueConstraintTarget(error: object): string {
   if (!("meta" in error) || !error.meta || typeof error.meta !== "object" || !("target" in error.meta)) {
@@ -40,7 +41,7 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
 
     const post = await prisma.post.findUnique({
       where: { id },
-      select: { slug: true, subSlug: true },
+      select: { slug: true, subSlug: true, linkedLongPost: { select: { id: true } } },
     });
 
     if (!post) {
@@ -68,6 +69,10 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     revalidatePath("/sitemap.xml");
     revalidatePath("/feed.xml");
     revalidatePostListCaches();
+    await syncFirestorePostFromPrisma(id);
+    if (post.linkedLongPost) {
+      await syncFirestorePostFromPrisma(post.linkedLongPost.id);
+    }
 
     return NextResponse.json({ message: "Post deleted successfully" }, { status: 200 });
   } catch (error) {
@@ -181,7 +186,6 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         ...(threadsContent !== undefined && { threadsContent }),
       },
     });
-
     revalidatePath("/");
     revalidatePath("/posts");
     revalidatePath("/short-posts");
@@ -195,6 +199,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     revalidatePath("/sitemap.xml");
     revalidatePath("/feed.xml");
     revalidatePostListCaches();
+    await syncFirestorePostsFromPrisma([post.id]);
 
     return NextResponse.json(post);
   } catch (error) {

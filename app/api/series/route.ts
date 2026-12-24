@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAuthUser } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api/errors";
+import { syncFirestoreSeriesFromPrisma } from "@/lib/firebase/firestore-content-sync";
 
 function generateSlug(name: string): string {
   return name
@@ -52,7 +53,7 @@ export async function POST(request: NextRequest) {
         description: description || null,
       },
     });
-
+    await syncFirestoreSeriesFromPrisma(series.id);
     return NextResponse.json(series, { status: 201 });
   } catch (error) {
     if (error && typeof error === "object" && "code" in error && error.code === "P2002") {

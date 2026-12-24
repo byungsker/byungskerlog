@@ -11,6 +11,7 @@ import { getPublicPostSlugFilter } from "@/lib/public-post-policy";
 import { buildPostTagsPayload } from "@/lib/server/post-tags";
 import { getAdminFirestore, isFirestoreAnalyticsEnabled } from "@/lib/firebase/admin";
 import { getFirestoreReadingStatsByPost } from "@/lib/firebase/firestore-analytics";
+import { syncFirestorePostsFromPrisma } from "@/lib/firebase/firestore-content-sync";
 
 async function generateUniqueSlug(baseSlug: string): Promise<string> {
   let slug = baseSlug;
@@ -131,6 +132,7 @@ export async function POST(request: NextRequest) {
     revalidatePath("/sitemap.xml");
     revalidatePath("/feed.xml");
     revalidatePostListCaches();
+    await syncFirestorePostsFromPrisma(changedIds);
 
     return NextResponse.json(post, { status: 201 });
   } catch (error) {

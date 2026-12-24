@@ -6,7 +6,7 @@ const APP_NAME = "byungskerlog-firestore";
 let firestore: Firestore | undefined;
 
 function getFirebaseProjectId(): string {
-  const projectId = process.env.FIREBASE_PROJECT_ID ?? process.env.GCLOUD_PROJECT;
+  const projectId = process.env.FIREBASE_PROJECT_ID ?? process.env.GCLOUD_PROJECT ?? process.env.GOOGLE_CLOUD_PROJECT;
   if (projectId) return projectId;
   if (process.env.FIRESTORE_EMULATOR_HOST) return "demo-byungskerlog-firestore";
   throw new Error("FIREBASE_PROJECT_ID must be set before using Firestore.");
@@ -50,7 +50,18 @@ export function isFirestoreContentBackendEnabled(): boolean {
   if (backend !== "prisma" && backend !== "firestore") {
     throw new Error("FIRESTORE_CONTENT_BACKEND must be prisma or firestore.");
   }
+  if (backend === "firestore" && !isFirestoreContentSyncEnabled()) {
+    throw new Error("FIRESTORE_CONTENT_SYNC_ENABLED=true is required when Firestore serves public content.");
+  }
   return backend === "firestore";
+}
+
+export function isFirestoreContentSyncEnabled(): boolean {
+  const enabled = process.env.FIRESTORE_CONTENT_SYNC_ENABLED ?? "false";
+  if (enabled !== "true" && enabled !== "false") {
+    throw new Error("FIRESTORE_CONTENT_SYNC_ENABLED must be true or false.");
+  }
+  return enabled === "true";
 }
 
 export function getAdminFirestore(): Firestore {

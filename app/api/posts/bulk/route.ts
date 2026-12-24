@@ -5,6 +5,9 @@ import { prisma } from "@/lib/prisma";
 import { revalidatePostListCaches } from "@/lib/post-cache";
 import { getAuthUser, isAuthorizedAdmin } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api/errors";
+import { syncFirestorePostsFromPrisma } from "@/lib/firebase/firestore-content-sync";
+import { deleteFirestorePostAnalytics } from "@/lib/firebase/firestore-analytics";
+import { getAdminFirestore, isFirestoreAnalyticsEnabled } from "@/lib/firebase/admin";
 
 type BulkAction = "delete" | "publish" | "unpublish";
 
@@ -35,6 +38,15 @@ export async function POST(request: NextRequest) {
     }
 
     const before = await readDetailCacheSnapshot();
+    const linkedPostIds =
+      action === "delete"
+        ? (
+            await prisma.post.findMany({
+              where: { linkedShortPostId: { in: postIds } },
+              select: { id: true },
+            })
+          ).map((post) => post.id)
+        : [];
     let result: { count: number };
 
     switch (action) {
@@ -62,6 +74,17 @@ export async function POST(request: NextRequest) {
         throw ApiError.validationError("Invalid action");
     }
 
+    if (action === "delete" && isFirestoreAnalyticsEnabled()) {
+      const db = getAdminFirestore();
+      for (const postId of postIds) {
+        try {
+          await deleteFirestorePostAnalytics(db, postId);
+        } catch (analyticsCleanupError) {
+          console.error("Failed to clean Firestore analytics after bulk post deletion:", analyticsCleanupError);
+        }
+      }
+    }
+
     await invalidateDetailChanges(before, postIds);
     revalidatePath("/");
     revalidatePath("/posts");
@@ -71,6 +94,7 @@ export async function POST(request: NextRequest) {
     revalidatePath("/sitemap.xml");
     revalidatePath("/feed.xml");
     revalidatePostListCaches();
+    await syncFirestorePostsFromPrisma([...postIds, ...linkedPostIds]);
 
     const actionMessages: Record<BulkAction, string> = {
       delete: "deleted",

@@ -1,0 +1,20 @@
+{
+  "firestore": {
+    "rules": "lib/firebase-firestore-poc/firestore.rules",
+    "indexes": "lib/firebase-firestore-poc/firestore.indexes.json",
+    "edition": "standard"
+  },
+  "emulators": {
+    "apphosting": {
+      "port": 5002,
+      "rootDirectory": ".",
+      "startCommand": "npm run start -- -p 5002"
+    },
+    "firestore": {
+      "host": "127.0.0.1",
+      "port": 8080,
+      "edition": "standard"
+    },
+    "singleProjectMode": true
+  }
+}

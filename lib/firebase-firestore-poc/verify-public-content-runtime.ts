@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
+import { createHash, randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PrismaClient } from "@prisma/client";
 import { getApps, initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
+import {
+  syncFirestorePostsFromPrisma,
+  syncFirestoreSeriesRecord,
+} from "../firebase/firestore-content-sync";
 import {
   getCanonicalLongPost,
   getPost,
@@ -52,6 +57,7 @@ async function compareBackends<T>(name: string, read: () => Promise<T>): Promise
 
 async function verifyPublicContentRuntime(): Promise<void> {
   loadLocalEnvironment();
+  process.env.FIRESTORE_CONTENT_SYNC_ENABLED = "true";
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) throw new Error("DATABASE_URL is required for the read-only snapshot source.");
   const sourceHost = new URL(databaseUrl).hostname;
@@ -88,6 +94,77 @@ async function verifyPublicContentRuntime(): Promise<void> {
     assert.ok(longPost, "published long-form post exists");
 
     const expectedPost = { ...longPost, tags: longPost.tags.map((tag) => tag.name) };
+
+    const syncSourcePost = await prisma.post.findFirst({
+      where: { published: true, tags: { some: {} } },
+      include: { tags: true },
+    });
+    assert.ok(syncSourcePost, "published post with tags exists for sync verification");
+    const syncTag = syncSourcePost.tags[0];
+    await db.doc("posts/" + syncSourcePost.id).update({ title: "__stale_firestore_title__" });
+    await db.doc("tags/" + syncTag.id).update({ name: "__stale_firestore_tag__" });
+    await syncFirestorePostsFromPrisma([syncSourcePost.id]);
+    assert.equal((await db.doc("posts/" + syncSourcePost.id).get()).get("title"), syncSourcePost.title);
+    assert.equal((await db.doc("tags/" + syncTag.id).get()).get("name"), syncTag.name);
+
+    const syncSeries = {
+      id: "content-sync-series-" + randomUUID(),
+      name: "Emulator sync verification",
+      slug: "content-sync-series-" + randomUUID(),
+      description: null,
+      createdAt: new Date("2024-01-01T00:00:00.000Z"),
+      updatedAt: new Date("2024-01-02T00:00:00.000Z"),
+    };
+    await db.doc("series/" + syncSeries.id).set({ ...syncSeries, name: "__stale_firestore_series__" });
+    await syncFirestoreSeriesRecord(syncSeries.id, syncSeries);
+    assert.equal((await db.doc("series/" + syncSeries.id).get()).get("name"), syncSeries.name);
+
+    const fixtureId = "content-sync-delete-" + randomUUID();
+    const fixtureClaims = [
+      { namespace: "posts.slug", value: fixtureId },
+      { namespace: "posts.subSlug", value: fixtureId + "-alias" },
+      { namespace: "posts.linkedShortPostId", value: "linked-" + randomUUID() },
+    ];
+    await db.doc("posts/" + fixtureId).set({
+      id: fixtureId,
+      slug: fixtureClaims[0].value,
+      subSlug: fixtureClaims[1].value,
+      linkedShortPostId: fixtureClaims[2].value,
+    });
+    await Promise.all(
+      fixtureClaims.map(async ({ namespace, value }) => {
+        const digest = createHash("sha256")
+          .update(namespace + "\0" + value)
+          .digest("hex")
+          .slice(0, 40);
+        await db.doc("uniqueKeys/" + namespace + "-" + digest).set({
+          namespace,
+          value,
+          collection: "posts",
+          entityId: fixtureId,
+        });
+      })
+    );
+    await syncFirestorePostsFromPrisma([fixtureId]);
+    assert.equal((await db.doc("posts/" + fixtureId).get()).exists, false);
+    await Promise.all(
+      fixtureClaims.map(async ({ namespace, value }) => {
+        const digest = createHash("sha256")
+          .update(namespace + "\0" + value)
+          .digest("hex")
+          .slice(0, 40);
+        assert.equal((await db.doc("uniqueKeys/" + namespace + "-" + digest).get()).exists, false);
+      })
+    );
+
+    const seriesSlugDigest = createHash("sha256")
+      .update("series.slug" + "\0" + syncSeries.slug)
+      .digest("hex")
+      .slice(0, 40);
+    await syncFirestoreSeriesRecord(syncSeries.id, null);
+    assert.equal((await db.doc("series/" + syncSeries.id).get()).exists, false);
+    assert.equal((await db.doc("uniqueKeys/series.slug-" + seriesSlugDigest).get()).exists, false);
+
     setContentBackend("firestore");
     const [canonicalPost, postByAlias, redirectTarget] = await Promise.all([
       getCanonicalLongPost(longPost.slug),
@@ -144,6 +221,8 @@ async function verifyPublicContentRuntime(): Promise<void> {
           adjacentPostNavigation: "passed",
           relatedPosts: "passed",
           shortPostNavigation: shortPost ? "passed" : "no published short post in source",
+          postSeriesAndTagSync: "passed",
+          postDeleteAndUniqueKeyCleanup: "passed",
         },
       })
     );

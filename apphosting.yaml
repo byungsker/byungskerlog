@@ -1,0 +1,26 @@
+env:
+  - variable: FIREBASE_PROJECT_ID
+    value: byungskerlog-sql-connect-poc
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: FIRESTORE_ANALYTICS_BACKEND
+    value: firestore
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: FIRESTORE_CONTENT_BACKEND
+    value: firestore
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: FIRESTORE_CONTENT_SYNC_ENABLED
+    value: "true"
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: DATABASE_URL
+    secret: byungskerlog-staging-neon-dev
+    availability:
+      - BUILD
+      - RUNTIME

@@ -3,6 +3,7 @@ import { readDetailCacheSnapshot, invalidateDetailChanges } from "@/lib/detail-c
 import { prisma } from "@/lib/prisma";
 import { getAuthUser } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api/errors";
+import { syncFirestoreSeriesFromPrisma } from "@/lib/firebase/firestore-content-sync";
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -23,8 +24,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
         ...(description !== undefined && { description }),
       },
     });
-
     await invalidateDetailChanges(before, [], [id]);
+    await syncFirestoreSeriesFromPrisma(series.id);
     return NextResponse.json(series);
   } catch (error) {
     if (error && typeof error === "object" && "code" in error && error.code === "P2025") {
@@ -47,8 +48,8 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     await prisma.series.delete({
       where: { id },
     });
-
     await invalidateDetailChanges(before, [], [id]);
+    await syncFirestoreSeriesFromPrisma(id);
     return NextResponse.json({ success: true });
   } catch (error) {
     if (error && typeof error === "object" && "code" in error && error.code === "P2025") {

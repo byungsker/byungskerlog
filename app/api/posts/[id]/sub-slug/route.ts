@@ -4,6 +4,7 @@ import { readDetailCacheSnapshot, invalidateDetailChanges } from "@/lib/detail-c
 import { revalidatePath } from "next/cache";
 import { getAuthUser } from "@/lib/auth";
 import { revalidatePostListCaches } from "@/lib/post-cache";
+import { syncFirestorePostFromPrisma } from "@/lib/firebase/firestore-content-sync";
 
 const SUB_SLUG_REGEX = /^[a-z0-9-]+$/;
 
@@ -65,13 +66,13 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
       where: { id },
       data: { subSlug: trimmedSubSlug },
     });
-
     revalidatePath("/");
     revalidatePath("/posts");
     await invalidateDetailChanges(before, [id], [], [existingPost.slug, existingPost.subSlug, trimmedSubSlug]);
     revalidatePath("/sitemap.xml");
     revalidatePath("/feed.xml");
     revalidatePostListCaches();
+    await syncFirestorePostFromPrisma(updatedPost.id);
 
     return NextResponse.json({
       subSlug: updatedPost.subSlug,
