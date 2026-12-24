@@ -112,15 +112,6 @@ async function aggregateCount(query: Query<DocumentData>): Promise<number> {
   return snapshot.data().count;
 }
 
-function applyDateRange(query: Query<DocumentData>, dateRange?: FirestoreDateRange): Query<DocumentData> {
-  if (!dateRange) return query;
-  return query.where("lastViewedAt", ">=", dateRange.gte).where("lastViewedAt", "<", dateRange.lt);
-}
-
-function applySince(query: Query<DocumentData>, since: Date): Query<DocumentData> {
-  return query.where("lastViewedAt", ">=", since);
-}
-
 async function mapInBatches<T, R>(items: T[], batchSize: number, mapper: (item: T) => Promise<R>): Promise<R[]> {
   const results: R[] = [];
   for (let offset = 0; offset < items.length; offset += batchSize) {
@@ -128,6 +119,39 @@ async function mapInBatches<T, R>(items: T[], batchSize: number, mapper: (item: 
     results.push(...(await Promise.all(batch.map(mapper))));
   }
   return results;
+}
+
+async function getFirestorePostViewCountsForDateRange(
+  db: Firestore,
+  postIds: string[],
+  dateRange: FirestoreDateRange
+): Promise<Array<{ postId: string; count: number }>> {
+  const counts: Array<{ postId: string; count: number }> = [];
+  for (let offset = 0; offset < postIds.length; offset += 30) {
+    const batchIds = postIds.slice(offset, offset + 30);
+    const snapshot = await db
+      .collection("postViews")
+      .where("postId", "in", batchIds)
+      .where("viewedAt", ">=", dateRange.gte)
+      .where("viewedAt", "<", dateRange.lt)
+      .select("postId", "visitorId", "ipAddress")
+      .get();
+    const identitiesByPost = new Map(batchIds.map((postId) => [postId, new Set<string>()]));
+
+    for (const document of snapshot.docs) {
+      const source = document.data();
+      const postId = typeof source.postId === "string" ? source.postId : null;
+      const identity = resolveVisitorIdentity(
+        typeof source.visitorId === "string" ? source.visitorId : null,
+        typeof source.ipAddress === "string" ? source.ipAddress : null
+      );
+      if (!postId || !identity) continue;
+      identitiesByPost.get(postId)?.add(identity);
+    }
+
+    counts.push(...batchIds.map((postId) => ({ postId, count: identitiesByPost.get(postId)?.size ?? 0 })));
+  }
+  return counts;
 }
 
 export async function recordFirestorePostView(
@@ -199,8 +223,11 @@ export async function getFirestoreDistinctPostViewers(
   postId: string,
   dateRange?: FirestoreDateRange
 ): Promise<number> {
-  const query = applyDateRange(db.collection("postViewVisitors").where("postId", "==", postId), dateRange);
-  return aggregateCount(query);
+  if (dateRange) {
+    const [result] = await getFirestorePostViewCountsForDateRange(db, [postId], dateRange);
+    return result?.count ?? 0;
+  }
+  return aggregateCount(db.collection("postViewVisitors").where("postId", "==", postId));
 }
 
 export async function getFirestoreDistinctPostViewCounts(
@@ -208,9 +235,10 @@ export async function getFirestoreDistinctPostViewCounts(
   postIds: string[],
   dateRange?: FirestoreDateRange
 ): Promise<Array<{ postId: string; count: number }>> {
+  if (dateRange) return getFirestorePostViewCountsForDateRange(db, postIds, dateRange);
   return mapInBatches(postIds, 20, async (postId) => ({
     postId,
-    count: await getFirestoreDistinctPostViewers(db, postId, dateRange),
+    count: await getFirestoreDistinctPostViewers(db, postId),
   }));
 }
 
@@ -219,14 +247,16 @@ export async function getFirestoreDistinctPostViewStats(
   postIds: string[],
   dailyRange: FirestoreDateRange
 ): Promise<Array<{ postId: string; totalViews: number; dailyViews: number }>> {
-  return mapInBatches(postIds, 10, async (postId) => {
-    const postVisitors = db.collection("postViewVisitors").where("postId", "==", postId);
-    const [totalViews, dailyViews] = await Promise.all([
-      aggregateCount(postVisitors),
-      aggregateCount(applyDateRange(postVisitors, dailyRange)),
-    ]);
-    return { postId, totalViews, dailyViews };
-  });
+  const [totals, dailyCounts] = await Promise.all([
+    getFirestoreDistinctPostViewCounts(db, postIds),
+    getFirestoreDistinctPostViewCounts(db, postIds, dailyRange),
+  ]);
+  const dailyByPost = new Map(dailyCounts.map((row) => [row.postId, row.count]));
+  return totals.map((row) => ({
+    postId: row.postId,
+    totalViews: row.count,
+    dailyViews: dailyByPost.get(row.postId) ?? 0,
+  }));
 }
 
 export async function getFirestoreDistinctPostViewWindowStats(
@@ -235,20 +265,61 @@ export async function getFirestoreDistinctPostViewWindowStats(
   since: { daily: Date; weekly: Date; monthly: Date }
 ): Promise<{ totalViews: number; dailyViews: number; weeklyViews: number; monthlyViews: number }> {
   const postVisitors = db.collection("postViewVisitors").where("postId", "==", postId);
-  const [totalViews, dailyViews, weeklyViews, monthlyViews] = await Promise.all([
+  const [totalViews, recentViews] = await Promise.all([
     aggregateCount(postVisitors),
-    aggregateCount(applySince(postVisitors, since.daily)),
-    aggregateCount(applySince(postVisitors, since.weekly)),
-    aggregateCount(applySince(postVisitors, since.monthly)),
+    db
+      .collection("postViews")
+      .where("postId", "==", postId)
+      .where("viewedAt", ">=", since.monthly)
+      .select("visitorId", "ipAddress", "viewedAt")
+      .get(),
   ]);
-  return { totalViews, dailyViews, weeklyViews, monthlyViews };
+  const windows = {
+    daily: new Set<string>(),
+    weekly: new Set<string>(),
+    monthly: new Set<string>(),
+  };
+  for (const document of recentViews.docs) {
+    const source = document.data();
+    const identity = resolveVisitorIdentity(
+      typeof source.visitorId === "string" ? source.visitorId : null,
+      typeof source.ipAddress === "string" ? source.ipAddress : null
+    );
+    if (!identity) continue;
+    const viewedAt = toDate(source.viewedAt);
+    windows.monthly.add(identity);
+    if (viewedAt >= since.weekly) windows.weekly.add(identity);
+    if (viewedAt >= since.daily) windows.daily.add(identity);
+  }
+  return {
+    totalViews,
+    dailyViews: windows.daily.size,
+    weeklyViews: windows.weekly.size,
+    monthlyViews: windows.monthly.size,
+  };
 }
 
 export async function getFirestoreDistinctVisitorCounts(
   db: Firestore,
   dateRange?: FirestoreDateRange
 ): Promise<number> {
-  return aggregateCount(applyDateRange(db.collection("uniqueVisitors"), dateRange));
+  if (!dateRange) return aggregateCount(db.collection("uniqueVisitors"));
+  const snapshot = await db
+    .collection("postViews")
+    .where("viewedAt", ">=", dateRange.gte)
+    .where("viewedAt", "<", dateRange.lt)
+    .select("visitorId", "ipAddress")
+    .get();
+  const identities = new Set<string>();
+  for (const document of snapshot.docs) {
+    const source = document.data();
+    const identity = resolveVisitorIdentity(
+      typeof source.visitorId === "string" ? source.visitorId : null,
+      typeof source.ipAddress === "string" ? source.ipAddress : null
+    );
+    if (identity) identities.add(identity);
+  }
+  return identities.size;
 }
 
 export async function getFirestorePostViewerPage(
