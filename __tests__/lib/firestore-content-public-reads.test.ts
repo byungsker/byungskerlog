@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { Timestamp, type DocumentData, type Firestore, type QueryDocumentSnapshot } from "firebase-admin/firestore";
 import {
   getFirestoreFeedPosts,
+  getFirestoreIndexablePostCount,
+  getFirestorePublicPostArchivePage,
   getFirestorePublicSeriesList,
   getFirestoreSeriesBySlug,
   getFirestoreSitemapData,
@@ -9,63 +11,88 @@ import {
 
 type StoredDocument = { id: string; data: DocumentData };
 
+interface MockQuery {
+  where(field: string, operator: string, value: unknown): MockQuery;
+  orderBy(field: string, direction: "asc" | "desc"): MockQuery;
+  select(...fields: string[]): MockQuery;
+  limit(value: number): MockQuery;
+  startAfter(document: { id: string }): MockQuery;
+  count(): { get(): Promise<{ data(): { count: number } }> };
+  get(): Promise<{ docs: QueryDocumentSnapshot<DocumentData>[] }>;
+}
+
 function makeSnapshotDocument(document: StoredDocument): QueryDocumentSnapshot<DocumentData> {
   return {
     id: document.id,
     data: () => document.data,
     get: (field: string) => document.data[field],
+    ref: {
+      get: async () => ({ id: document.id, exists: true, data: () => document.data }),
+    },
   } as unknown as QueryDocumentSnapshot<DocumentData>;
 }
 
 function makeFirestore(documents: Record<string, StoredDocument[]>): Firestore {
+  const makeQuery = (
+    collectionName: string,
+    filters: Array<{ field: string; value: unknown }> = [],
+    orderBy?: { field: string; direction: "asc" | "desc" },
+    cursorId?: string,
+    limit = Number.POSITIVE_INFINITY
+  ): MockQuery => {
+    const query = {
+      where(field: string, _operator: string, value: unknown) {
+        return makeQuery(collectionName, [...filters, { field, value }], orderBy, cursorId, limit);
+      },
+      orderBy(field: string, direction: "asc" | "desc") {
+        return makeQuery(collectionName, filters, { field, direction }, cursorId, limit);
+      },
+      select() {
+        return makeQuery(collectionName, filters, orderBy, cursorId, limit);
+      },
+      limit(nextLimit: number) {
+        return makeQuery(collectionName, filters, orderBy, cursorId, nextLimit);
+      },
+      startAfter(document: { id: string }) {
+        return makeQuery(collectionName, filters, orderBy, document.id, limit);
+      },
+      count() {
+        return {
+          get: async () => ({
+            data: () => ({
+              count: (documents[collectionName] ?? []).filter((document) =>
+                filters.every((filter) => document.data[filter.field] === filter.value)
+              ).length,
+            }),
+          }),
+        };
+      },
+      async get() {
+        let matches = (documents[collectionName] ?? []).filter((document) =>
+          filters.every((filter) => document.data[filter.field] === filter.value)
+        );
+        if (orderBy) {
+          const { field, direction } = orderBy;
+          matches = matches.sort((left, right) => {
+            const leftValue = left.data[field] instanceof Timestamp ? left.data[field].toMillis() : 0;
+            const rightValue = right.data[field] instanceof Timestamp ? right.data[field].toMillis() : 0;
+            return direction === "asc" ? leftValue - rightValue : rightValue - leftValue;
+          });
+        }
+        if (cursorId) {
+          const cursorIndex = matches.findIndex((document) => document.id === cursorId);
+          if (cursorIndex >= 0) matches = matches.slice(cursorIndex + 1);
+        }
+        return { docs: matches.slice(0, limit).map(makeSnapshotDocument) };
+      },
+    };
+
+    return query;
+  };
+
   return {
     collection(collectionName: string) {
-      const filters: Array<{ field: string; value: unknown }> = [];
-      let orderBy: { field: string; direction: "asc" | "desc" } | undefined;
-      let cursorId: string | undefined;
-      let limit = Number.POSITIVE_INFINITY;
-
-      const query = {
-        where(field: string, _operator: string, value: unknown) {
-          filters.push({ field, value });
-          return query;
-        },
-        orderBy(field: string, direction: "asc" | "desc") {
-          orderBy = { field, direction };
-          return query;
-        },
-        select() {
-          return query;
-        },
-        limit(nextLimit: number) {
-          limit = nextLimit;
-          return query;
-        },
-        startAfter(document: { id: string }) {
-          cursorId = document.id;
-          return query;
-        },
-        async get() {
-          let matches = (documents[collectionName] ?? []).filter((document) =>
-            filters.every((filter) => document.data[filter.field] === filter.value)
-          );
-          if (orderBy) {
-            const { field, direction } = orderBy;
-            matches = matches.sort((left, right) => {
-              const leftValue = left.data[field] instanceof Timestamp ? left.data[field].toMillis() : 0;
-              const rightValue = right.data[field] instanceof Timestamp ? right.data[field].toMillis() : 0;
-              return direction === "asc" ? leftValue - rightValue : rightValue - leftValue;
-            });
-          }
-          if (cursorId) {
-            const cursorIndex = matches.findIndex((document) => document.id === cursorId);
-            if (cursorIndex >= 0) matches = matches.slice(cursorIndex + 1);
-          }
-          return { docs: matches.slice(0, limit).map(makeSnapshotDocument) };
-        },
-      };
-
-      return query;
+      return makeQuery(collectionName);
     },
     doc(path: string) {
       const [collectionName, id] = path.split("/");
@@ -88,7 +115,7 @@ const updatedAt = Timestamp.fromDate(new Date("2024-02-01T00:00:00.000Z"));
 function makeSeries(id: string, slug: string): StoredDocument {
   return {
     id,
-    data: { name: "React 시리즈", slug, description: "React 글", createdAt, updatedAt },
+    data: { id, name: "React 시리즈", slug, description: "React 글", createdAt, updatedAt },
   };
 }
 
@@ -222,5 +249,62 @@ describe("Firestore series public reads", () => {
     expect(result.map((post) => post.slug)).not.toContain("웹앱에서-스플래시-스크린-만들기");
     expect(result.map((post) => post.slug)).toContain("public-20");
     expect(result[0].slug).toBe("public-1");
+  });
+
+  it("public post archive paginates past suppressed slugs and joins tag and series data", async () => {
+    const newerPost = makePost("newer-post", {
+      slug: "newer-post",
+      seriesId: "series-1",
+      published: true,
+      tagIds: ["tag-1"],
+      createdAt: Timestamp.fromDate(new Date("2024-01-03T00:00:00.000Z")),
+    });
+    const olderPost = makePost("older-post", {
+      slug: "older-post",
+      seriesId: "series-1",
+      published: true,
+      tagIds: ["tag-1"],
+      createdAt: Timestamp.fromDate(new Date("2024-01-02T00:00:00.000Z")),
+    });
+    const suppressedPost = makePost("suppressed-long", {
+      slug: "웹앱에서-스플래시-스크린-만들기",
+      seriesId: "series-1",
+      published: true,
+    });
+    const db = makeFirestore({
+      posts: [newerPost, olderPost, suppressedPost],
+      series: [series],
+      tags: [{ id: "tag-1", data: { id: "tag-1", name: "Firebase", updatedAt } }],
+    });
+
+    const firstPage = await getFirestorePublicPostArchivePage(db, { type: "LONG", page: 1, limit: 1 });
+    const secondPage = await getFirestorePublicPostArchivePage(db, { type: "LONG", page: 2, limit: 1 });
+
+    expect(firstPage.posts.map((post) => post.slug)).toEqual(["newer-post"]);
+    expect(firstPage.posts[0]).toMatchObject({ tags: ["Firebase"], series: { id: "series-1", slug: "react-series" } });
+    expect(firstPage.pagination).toEqual({ page: 1, limit: 1, total: 2, totalPages: 2 });
+    expect(secondPage.posts.map((post) => post.slug)).toEqual(["older-post"]);
+  });
+
+  it("indexable post count excludes thin and suppressed posts", async () => {
+    const db = makeFirestore({
+      posts: [
+        makePost("indexable", { slug: "indexable", seriesId: "series-1", published: true }),
+        makePost("thin", {
+          slug: "thin",
+          seriesId: "series-1",
+          published: true,
+          content: "가".repeat(999),
+        }),
+        makePost("suppressed-long", {
+          slug: "웹앱에서-스플래시-스크린-만들기",
+          seriesId: "series-1",
+          published: true,
+          content: "가".repeat(2_000),
+        }),
+      ],
+    });
+
+    await expect(getFirestoreIndexablePostCount(db, "LONG")).resolves.toBe(1);
   });
 });

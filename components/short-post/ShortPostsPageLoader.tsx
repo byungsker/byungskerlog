@@ -3,6 +3,8 @@ import { getPostListCacheKey } from "@/lib/post-cache";
 import { unstable_cache } from "next/cache";
 import { ShortPostsPageClient } from "./ShortPostsPageClient";
 import { getPublicPostSlugFilter } from "@/lib/public-post-policy";
+import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getFirestorePublicPostArchivePage } from "@/lib/firebase/firestore-content";
 
 interface ShortPostsPageLoaderProps {
   page: number;
@@ -16,6 +18,10 @@ const getShortPosts = (page: number) =>
       const skip = (page - 1) * limit;
 
       try {
+        if (isFirestoreContentBackendEnabled()) {
+          return await getFirestorePublicPostArchivePage(getAdminFirestore(), { type: "SHORT", page, limit });
+        }
+
         const [postsRaw, total] = await Promise.all([
           prisma.post.findMany({
             where: { published: true, type: "SHORT", slug: getPublicPostSlugFilter() },

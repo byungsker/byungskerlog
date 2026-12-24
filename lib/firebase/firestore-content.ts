@@ -6,7 +6,8 @@ import {
   type Query,
   type QueryDocumentSnapshot,
 } from "firebase-admin/firestore";
-import { isPublicPostSlug } from "@/lib/public-post-policy";
+import { isPostIndexable } from "@/lib/content-policy";
+import { PUBLICLY_SUPPRESSED_POST_SLUGS, isPublicPostSlug } from "@/lib/public-post-policy";
 
 export type PostDetailWithRelations = Prisma.PostGetPayload<{
   include: {
@@ -78,6 +79,22 @@ export interface FirestoreFeedPost {
   createdAt: Date;
   type: "LONG" | "SHORT";
   tags: string[];
+}
+
+export interface FirestorePostArchiveItem {
+  id: string;
+  slug: string;
+  subSlug: string | null;
+  title: string;
+  excerpt: string | null;
+  content: string;
+  thumbnail: string | null;
+  tags: string[];
+  type: "LONG" | "SHORT";
+  published: true;
+  createdAt: Date;
+  updatedAt: Date;
+  series: { id: string; name: string; slug: string } | null;
 }
 
 export interface FirestoreSeriesPost {
@@ -370,6 +387,114 @@ export async function getFirestoreFeedPosts(db: Firestore, limit = 20): Promise<
       };
     })
   );
+}
+
+export async function getFirestorePublicPostArchivePage(
+  db: Firestore,
+  input: { type: "LONG" | "SHORT"; page: number; limit: number }
+): Promise<{
+  posts: FirestorePostArchiveItem[];
+  pagination: { page: number; limit: number; total: number; totalPages: number };
+}> {
+  const page = Number.isFinite(input.page) && input.page >= 1 ? Math.floor(input.page) : 1;
+  const limit = Number.isFinite(input.limit) && input.limit >= 1 ? Math.floor(input.limit) : 1;
+  const skip = (page - 1) * limit;
+  const baseQuery: Query<DocumentData> = db
+    .collection("posts")
+    .where("published", "==", true)
+    .where("type", "==", input.type);
+
+  const [allCount, suppressedCounts] = await Promise.all([
+    baseQuery.count().get(),
+    Promise.all(PUBLICLY_SUPPRESSED_POST_SLUGS.map((slug) => baseQuery.where("slug", "==", slug).count().get())),
+  ]);
+  const total = Math.max(
+    0,
+    allCount.data().count - suppressedCounts.reduce((sum, snapshot) => sum + snapshot.data().count, 0)
+  );
+  const targetCount = skip + limit;
+  const indexDocuments: QueryDocumentSnapshot<DocumentData>[] = [];
+  let scanLimit = Math.min(100, targetCount + PUBLICLY_SUPPRESSED_POST_SLUGS.length);
+  let query = baseQuery.orderBy("createdAt", "desc").select("slug", "createdAt").limit(scanLimit);
+
+  while (indexDocuments.length < targetCount) {
+    const snapshot = await query.get();
+    for (const document of snapshot.docs) {
+      if (isPublicPostSlug(String(document.get("slug")))) indexDocuments.push(document);
+      if (indexDocuments.length === targetCount) break;
+    }
+
+    if (snapshot.docs.length < scanLimit || indexDocuments.length === targetCount) break;
+    scanLimit = Math.min(100, targetCount - indexDocuments.length + PUBLICLY_SUPPRESSED_POST_SLUGS.length);
+    query = query.startAfter(snapshot.docs[snapshot.docs.length - 1]).limit(scanLimit);
+  }
+
+  const pageDocuments = indexDocuments.slice(skip, skip + limit);
+  const posts = await Promise.all(
+    pageDocuments.map(async (document) => {
+      const snapshot = await document.ref.get();
+      const source = snapshot.data();
+      if (!snapshot.exists || !source) throw new Error("Firestore Post disappeared during archive lookup.");
+      if (typeof source.slug !== "string" || typeof source.title !== "string" || typeof source.content !== "string") {
+        throw new Error("Firestore Post has invalid archive fields.");
+      }
+      if (source.type !== "LONG" && source.type !== "SHORT") {
+        throw new Error("Firestore Post has an invalid type field.");
+      }
+
+      const tagIds = Array.isArray(source.tagIds)
+        ? source.tagIds.filter((tagId): tagId is string => typeof tagId === "string")
+        : [];
+      const [tags, seriesData] = await Promise.all([
+        getTagNames(db, tagIds),
+        typeof source.seriesId === "string" ? getDocumentData(db, `series/${source.seriesId}`) : Promise.resolve(null),
+      ]);
+      const series =
+        seriesData &&
+        typeof seriesData.id === "string" &&
+        typeof seriesData.name === "string" &&
+        typeof seriesData.slug === "string"
+          ? { id: seriesData.id, name: seriesData.name, slug: seriesData.slug }
+          : null;
+
+      return {
+        id: snapshot.id,
+        slug: source.slug,
+        subSlug: typeof source.subSlug === "string" ? source.subSlug : null,
+        title: source.title,
+        excerpt: typeof source.excerpt === "string" ? source.excerpt : null,
+        content: source.content,
+        thumbnail: typeof source.thumbnail === "string" ? source.thumbnail : null,
+        tags: tags.map((tag) => tag.name),
+        type: source.type,
+        published: true as const,
+        createdAt: toDate(source.createdAt, "createdAt"),
+        updatedAt: toDate(source.updatedAt, "updatedAt"),
+        series,
+      };
+    })
+  );
+
+  return {
+    posts,
+    pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
+  };
+}
+
+export async function getFirestoreIndexablePostCount(db: Firestore, type: "LONG" | "SHORT"): Promise<number> {
+  const snapshot = await db
+    .collection("posts")
+    .where("published", "==", true)
+    .where("type", "==", type)
+    .select("slug", "content")
+    .get();
+
+  return snapshot.docs.filter(
+    (document) =>
+      isPublicPostSlug(String(document.get("slug"))) &&
+      typeof document.get("content") === "string" &&
+      isPostIndexable(type, String(document.get("content")))
+  ).length;
 }
 
 export async function getFirestorePostBySlug(

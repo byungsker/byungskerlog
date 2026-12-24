@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { getPostListCacheKey } from "@/lib/post-cache";
 import { PostsPageClient } from "./PostsPageClient";
 import { getPublicPostSlugFilter } from "@/lib/public-post-policy";
+import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getFirestorePublicPostArchivePage } from "@/lib/firebase/firestore-content";
 
 interface PostsPageLoaderProps {
   page: number;
@@ -16,6 +18,10 @@ const getPosts = (page: number) =>
       const skip = (page - 1) * limit;
 
       try {
+        if (isFirestoreContentBackendEnabled()) {
+          return await getFirestorePublicPostArchivePage(getAdminFirestore(), { type: "LONG", page, limit });
+        }
+
         const [postsRaw, total] = await Promise.all([
           prisma.post.findMany({
             where: { published: true, type: "LONG", slug: getPublicPostSlugFilter() },
