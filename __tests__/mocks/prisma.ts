@@ -58,6 +58,11 @@ export const mockPrisma = {
     delete: vi.fn(),
     count: vi.fn(),
   },
+  page: {
+    findUnique: vi.fn(),
+    create: vi.fn(),
+    upsert: vi.fn(),
+  },
   postView: {
     findMany: vi.fn(),
     create: vi.fn(),

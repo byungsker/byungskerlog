@@ -7,6 +7,8 @@ import { siteTitle, siteUrl } from "@/lib/site-config";
 
 import type { Metadata } from "next";
 import { getPublicPostSlugFilter } from "@/lib/public-post-policy";
+import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getFirestorePageBySlug, getFirestorePublicContributionPosts } from "@/lib/firebase/firestore-content";
 
 export const revalidate = 3600;
 
@@ -27,6 +29,8 @@ export const metadata: Metadata = {
 
 async function getAboutPage() {
   try {
+    if (isFirestoreContentBackendEnabled()) return await getFirestorePageBySlug(getAdminFirestore(), "about");
+
     const page = await prisma.page.findUnique({
       where: { slug: "about" },
     });
@@ -47,6 +51,11 @@ export interface ContributionPost {
 
 async function getContributionPosts(): Promise<ContributionPost[]> {
   try {
+    if (isFirestoreContentBackendEnabled()) {
+      const posts = await getFirestorePublicContributionPosts(getAdminFirestore());
+      return posts.map((post) => ({ ...post, createdAt: post.createdAt.toISOString() }));
+    }
+
     const posts = await prisma.post.findMany({
       where: { published: true, slug: getPublicPostSlugFilter() },
       select: {
@@ -78,7 +87,15 @@ const personSchema = {
   url: "https://byungsker.com/",
   jobTitle: ["Product Engineer", "Frontend Engineer (FE)", "Software Engineer"],
   description: "프로덕트 엔지니어 (Product Engineer)로서 제품을 기획하고 구현합니다.",
-  knowsAbout: ["Product engineering", "Frontend (FE)", "Frontend engineering", "Software engineering", "Next.js", "React", "TypeScript"],
+  knowsAbout: [
+    "Product engineering",
+    "Frontend (FE)",
+    "Frontend engineering",
+    "Software engineering",
+    "Next.js",
+    "React",
+    "TypeScript",
+  ],
   sameAs: ["https://github.com/byungsker", "https://linkedin.com/in/byungsker"],
 };
 

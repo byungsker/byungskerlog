@@ -4,9 +4,11 @@ import {
   getFirestoreBookById,
   getFirestoreBookBySlug,
   getFirestoreBookList,
+  getFirestorePageBySlug,
   getFirestoreFeedPosts,
   getFirestoreIndexablePostCount,
   getFirestorePublicPostArchive,
+  getFirestorePublicContributionPosts,
   getFirestorePublicPostsBySlugs,
   getFirestorePublicTagList,
   getFirestorePublicPostArchivePage,
@@ -177,6 +179,13 @@ function makeBook(id: string, slug: string, finishedAt: Timestamp | null): Store
   };
 }
 
+function makePage(id: string, slug: string): StoredDocument {
+  return {
+    id,
+    data: { slug, title: "소개", content: "페이지 본문", createdAt, updatedAt },
+  };
+}
+
 describe("Firestore public reads", () => {
   const series = makeSeries("series-1", "react-series");
   const posts = [
@@ -294,6 +303,30 @@ describe("Firestore public reads", () => {
     );
 
     expect(result.map((post) => post.slug)).toEqual(["react-basics"]);
+  });
+
+  it("page lookup returns the page identified by slug", async () => {
+    const result = await getFirestorePageBySlug(makeFirestore({ pages: [makePage("page-1", "about")] }), "about");
+
+    expect(result).toMatchObject({ id: "page-1", slug: "about", title: "소개", content: "페이지 본문" });
+  });
+
+  it("contribution posts include only public published posts in date order", async () => {
+    const result = await getFirestorePublicContributionPosts(
+      makeFirestore({
+        posts: [
+          ...posts,
+          makePost("new-post", {
+            slug: "new-post",
+            seriesId: "series-1",
+            published: true,
+            createdAt: Timestamp.fromDate(new Date("2024-03-01T00:00:00.000Z")),
+          }),
+        ],
+      })
+    );
+
+    expect(result.map((post) => post.slug)).toEqual(["new-post", "react-basics", "other-post"]);
   });
 
   it("series list counts published posts and excludes suppressed slugs", async () => {

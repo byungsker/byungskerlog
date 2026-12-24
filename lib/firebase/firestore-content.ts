@@ -53,6 +53,23 @@ export type FirestoreBookDetail = FirestoreBook & {
 
 export type FirestoreBookApiDetail = FirestoreBook & { posts: DocumentData[] };
 
+export type FirestorePage = {
+  id: string;
+  slug: string;
+  title: string;
+  content: string;
+  createdAt: Date;
+  updatedAt: Date;
+};
+
+export type FirestoreContributionPost = {
+  id: string;
+  title: string;
+  slug: string;
+  type: "LONG" | "SHORT";
+  createdAt: Date;
+};
+
 export type FirestoreSeriesPublicPost = {
   id: string;
   slug: string;
@@ -224,6 +241,53 @@ function toFirestoreBookData(id: string, data: DocumentData): FirestoreBook {
 
 function toFirestoreBook(document: QueryDocumentSnapshot<DocumentData>): FirestoreBook {
   return toFirestoreBookData(document.id, document.data());
+}
+
+function toFirestorePage(document: QueryDocumentSnapshot<DocumentData>): FirestorePage {
+  const source = normalizeFirestoreValue(document.data()) as DocumentData;
+  if (typeof source.slug !== "string" || typeof source.title !== "string" || typeof source.content !== "string") {
+    throw new Error("Firestore Page has invalid slug, title, or content fields.");
+  }
+
+  return {
+    id: document.id,
+    slug: source.slug,
+    title: source.title,
+    content: source.content,
+    createdAt: toDate(source.createdAt, "createdAt"),
+    updatedAt: toDate(source.updatedAt, "updatedAt"),
+  };
+}
+
+export async function getFirestorePageBySlug(db: Firestore, slug: string): Promise<FirestorePage | null> {
+  const snapshot = await db.collection("pages").where("slug", "==", slug).limit(1).get();
+  return snapshot.docs[0] ? toFirestorePage(snapshot.docs[0]) : null;
+}
+
+export async function getFirestorePublicContributionPosts(db: Firestore): Promise<FirestoreContributionPost[]> {
+  const snapshot = await db
+    .collection("posts")
+    .where("published", "==", true)
+    .select("slug", "title", "type", "createdAt")
+    .get();
+  const posts = snapshot.docs.flatMap((document) => {
+    const source = document.data();
+    if (!isPublicPostSlug(String(source.slug))) return [];
+    if (typeof source.title !== "string" || (source.type !== "LONG" && source.type !== "SHORT")) {
+      throw new Error("Firestore Contribution Post has invalid title or type fields.");
+    }
+    return [
+      {
+        id: document.id,
+        slug: String(source.slug),
+        title: source.title,
+        type: source.type,
+        createdAt: toDate(source.createdAt, "createdAt"),
+      },
+    ];
+  });
+
+  return posts.sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime());
 }
 
 async function getFirestoreBookPosts(db: Firestore, bookId: string): Promise<FirestoreBookDetail["posts"]> {

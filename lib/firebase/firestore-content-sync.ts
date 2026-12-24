@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 type PostWithTags = Prisma.PostGetPayload<{ include: { tags: true } }>;
 type TagRecord = PostWithTags["tags"][number];
 type BookRecord = NonNullable<Awaited<ReturnType<typeof prisma.book.findUnique>>>;
+type PageRecord = NonNullable<Awaited<ReturnType<typeof prisma.page.findUnique>>>;
 type SeriesRecord = {
   id: string;
   name: string;
@@ -22,10 +23,11 @@ type UniqueClaim = {
     | "posts.linkedShortPostId"
     | "series.slug"
     | "books.slug"
+    | "pages.slug"
     | "tags.name"
     | "tags.slug";
   value: string;
-  collection: "posts" | "series" | "books" | "tags";
+  collection: "posts" | "series" | "books" | "pages" | "tags";
   entityId: string;
 };
 
@@ -56,6 +58,10 @@ function getUniqueClaims(collection: UniqueClaim["collection"], entityId: string
 
   if (collection === "books") {
     return typeof data.slug === "string" ? [{ namespace: "books.slug", value: data.slug, collection, entityId }] : [];
+  }
+
+  if (collection === "pages") {
+    return typeof data.slug === "string" ? [{ namespace: "pages.slug", value: data.slug, collection, entityId }] : [];
   }
 
   return [
@@ -186,4 +192,16 @@ export async function syncFirestoreBookRecord(bookId: string, book: BookRecord |
   if (!isFirestoreContentSyncEnabled()) return;
   const db = getAdminFirestore();
   await replaceContentDocument(db, "books", bookId, book ? { ...book } : null);
+}
+
+export async function syncFirestorePageFromPrisma(pageId: string): Promise<void> {
+  if (!isFirestoreContentSyncEnabled()) return;
+  const page = await prisma.page.findUnique({ where: { id: pageId } });
+  await syncFirestorePageRecord(pageId, page);
+}
+
+export async function syncFirestorePageRecord(pageId: string, page: PageRecord | null): Promise<void> {
+  if (!isFirestoreContentSyncEnabled()) return;
+  const db = getAdminFirestore();
+  await replaceContentDocument(db, "pages", pageId, page ? { ...page } : null);
 }
