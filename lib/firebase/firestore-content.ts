@@ -627,6 +627,40 @@ export async function getFirestorePublicPostArchivePage(
   };
 }
 
+export async function getFirestorePublicPostArchive(db: Firestore): Promise<FirestorePostArchiveItem[]> {
+  const pageSize = 100;
+  const firstPage = await getFirestorePublicPostArchivePage(db, { page: 1, limit: pageSize });
+  const posts = [...firstPage.posts];
+
+  for (let page = 2; page <= firstPage.pagination.totalPages; page++) {
+    const nextPage = await getFirestorePublicPostArchivePage(db, { page, limit: pageSize });
+    posts.push(...nextPage.posts);
+  }
+
+  return posts;
+}
+
+export async function getFirestorePublicPostsBySlugs(
+  db: Firestore,
+  slugs: string[]
+): Promise<Array<Pick<FirestorePostArchiveItem, "id" | "slug" | "title" | "createdAt">>> {
+  const documents = await Promise.all([...new Set(slugs)].map((slug) => findPostSnapshot(db, slug, { type: "LONG" })));
+
+  return documents.flatMap((document) => {
+    if (!document) return [];
+    const source = document.data();
+    if (!isPublicPostSlug(String(source.slug)) || typeof source.title !== "string") return [];
+    return [
+      {
+        id: document.id,
+        slug: String(source.slug),
+        title: source.title,
+        createdAt: toDate(source.createdAt, "createdAt"),
+      },
+    ];
+  });
+}
+
 export async function getFirestoreIndexablePostCount(db: Firestore, type: "LONG" | "SHORT"): Promise<number> {
   const snapshot = await db
     .collection("posts")

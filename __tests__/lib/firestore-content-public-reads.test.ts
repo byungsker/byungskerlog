@@ -6,6 +6,8 @@ import {
   getFirestoreBookList,
   getFirestoreFeedPosts,
   getFirestoreIndexablePostCount,
+  getFirestorePublicPostArchive,
+  getFirestorePublicPostsBySlugs,
   getFirestorePublicTagList,
   getFirestorePublicPostArchivePage,
   getFirestorePublicSeriesList,
@@ -265,6 +267,33 @@ describe("Firestore public reads", () => {
 
     expect(result?.posts[0]).toMatchObject({ id: "post-1", title: "관련 글", content: "글 내용" });
     expect(result?.posts[0]).not.toHaveProperty("tagIds");
+  });
+
+  it("public archive loads all visible posts across pages", async () => {
+    const result = await getFirestorePublicPostArchive(
+      makeFirestore({
+        posts: [
+          ...posts,
+          makePost("published-short", { slug: "short-post", seriesId: "series-1", published: true, type: "SHORT" }),
+        ],
+      })
+    );
+
+    expect(result.map((post) => post.slug).sort()).toEqual(["other-post", "react-basics", "short-post"]);
+  });
+
+  it("historical popular lookup returns only published long posts for requested slugs", async () => {
+    const result = await getFirestorePublicPostsBySlugs(
+      makeFirestore({
+        posts: [
+          ...posts,
+          makePost("published-short", { slug: "short-post", seriesId: "series-1", published: true, type: "SHORT" }),
+        ],
+      }),
+      ["react-basics", "short-post", "react-draft", "react-basics"]
+    );
+
+    expect(result.map((post) => post.slug)).toEqual(["react-basics"]);
   });
 
   it("series list counts published posts and excludes suppressed slugs", async () => {
