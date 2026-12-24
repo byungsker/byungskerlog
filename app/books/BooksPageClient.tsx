@@ -1,9 +1,9 @@
 "use client";
 
 import BookCard from "@/components/books/BookCard";
-import type { Book } from "@prisma/client";
+import type { FirestoreBookListItem } from "@/lib/firebase/firestore-content";
 interface BooksPageClientProps {
-  books: (Book & { _count: { posts: number } })[];
+  books: FirestoreBookListItem[];
 }
 
 export function BooksPageClient({ books }: BooksPageClientProps) {

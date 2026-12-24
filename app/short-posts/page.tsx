@@ -1,26 +1,14 @@
 import { ShortPostsPageLoader } from "@/components/short-post/ShortPostsPageLoader";
 import type { Metadata } from "next";
-import { prisma } from "@/lib/prisma";
-import { isPostIndexable } from "@/lib/content-policy";
-import { getPublicPostSlugFilter } from "@/lib/public-post-policy";
 import { siteTitle, siteUrl } from "@/lib/site-config";
-import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getAdminFirestore } from "@/lib/firebase/admin";
 import { getFirestoreIndexablePostCount } from "@/lib/firebase/firestore-content";
 
 export const revalidate = 3600;
 export const dynamic = "force-dynamic";
 
 export async function generateMetadata(): Promise<Metadata> {
-  let indexablePostCount: number;
-  if (isFirestoreContentBackendEnabled()) {
-    indexablePostCount = await getFirestoreIndexablePostCount(getAdminFirestore(), "SHORT");
-  } else {
-    const posts = await prisma.post.findMany({
-      where: { published: true, type: "SHORT", slug: getPublicPostSlugFilter() },
-      select: { content: true },
-    });
-    indexablePostCount = posts.filter((post) => isPostIndexable("SHORT", post.content)).length;
-  }
+  const indexablePostCount = await getFirestoreIndexablePostCount(getAdminFirestore(), "SHORT");
   const shouldIndex = indexablePostCount >= 3;
 
   return {

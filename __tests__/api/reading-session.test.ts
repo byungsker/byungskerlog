@@ -67,25 +67,22 @@ describe("POST /api/posts-by-slug/[slug]/reading-session 읽기 세션", () => {
       remaining: 119,
       resetTime: Date.now() + 60000,
     });
+    mockGetAdminFirestore.mockReturnValue({});
   });
 
   it("정상 reading session 저장에 rate limit 헤더를 붙인다", async () => {
-    mockPrisma.post.findFirst.mockResolvedValue({ id: "post-1" });
-    mockPrisma.readingSession.findUnique.mockResolvedValue(null);
-    mockPrisma.readingSession.create.mockResolvedValue({ id: "session-row-1" });
+    mockGetFirestorePublishedPostIdBySlug.mockResolvedValue("post-1");
 
     const response = await POST(createRequest(), params);
 
     expect(response.status).toBe(200);
     expect(response.headers.get("X-RateLimit-Remaining")).toBe("119");
-    expect(mockPrisma.readingSession.create).toHaveBeenCalledWith({
-      data: {
+    expect(mockUpsertFirestoreReadingSession).toHaveBeenCalledWith({}, {
         postId: "post-1",
         sessionId: "session-1",
         maxScrollDepth: 80,
         readingTime: 30,
         completed: false,
-      },
     });
   });
 
@@ -102,8 +99,8 @@ describe("POST /api/posts-by-slug/[slug]/reading-session 읽기 세션", () => {
 
     expect(response.status).toBe(429);
     expect(data.code).toBe("RATE_LIMIT_EXCEEDED");
-    expect(mockPrisma.post.findFirst).not.toHaveBeenCalled();
-    expect(mockPrisma.readingSession.create).not.toHaveBeenCalled();
+    expect(mockGetFirestorePublishedPostIdBySlug).not.toHaveBeenCalled();
+    expect(mockUpsertFirestoreReadingSession).not.toHaveBeenCalled();
   });
 
   it("Firestore가 활성화되면 게시글과 읽기 세션을 Firestore에서 처리한다", async () => {

@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { LINKEDIN_SHORT_IMPORT_CONTRACT, normalizeLinkedInShortImport } from "@/lib/linkedin-short-import";
 import {
-  assertDevelopmentDatabaseUrl,
-  DEVELOPMENT_DATABASE_HOST,
+  assertFirebaseImportProject,
   LINKEDIN_IMPORT_ENV_FILE,
   resolveLinkedInImportEnv,
 } from "@/lib/server/linkedin-import-environment";
@@ -101,14 +100,10 @@ describe("LinkedIn SHORT 가져오기 계약", () => {
 });
 
 describe("LinkedIn SHORT 실행 경계", () => {
-  it("개발 환경 파일과 개발 Neon 브랜치만 허용한다", () => {
+  it("로컬 Firebase 프로젝트 환경에서만 실행한다", () => {
     expect(resolveLinkedInImportEnv()).toContain(LINKEDIN_IMPORT_ENV_FILE);
-    expect(() => resolveLinkedInImportEnv(".env")).toThrow("development-only");
-    expect(() =>
-      assertDevelopmentDatabaseUrl(
-        "postgresql://ep-old-poetry-a16nvu2i.neon.tech/neondb?branch=ep-wandering-tree-a11ymokd"
-      )
-    ).toThrow(DEVELOPMENT_DATABASE_HOST);
-    expect(() => assertDevelopmentDatabaseUrl(`postgresql://${DEVELOPMENT_DATABASE_HOST}/neondb`)).not.toThrow();
+    expect(() => resolveLinkedInImportEnv(".env")).toThrow("Firebase-only");
+    expect(assertFirebaseImportProject("byungskerlog-sql-connect-poc")).toBe("byungskerlog-sql-connect-poc");
+    expect(() => assertFirebaseImportProject("")).toThrow("FIREBASE_PROJECT_ID");
   });
 });

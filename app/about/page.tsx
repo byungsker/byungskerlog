@@ -1,4 +1,3 @@
-import { prisma } from "@/lib/prisma";
 import { MarkdownRenderer } from "@/components/post/MarkdownRenderer";
 import { PostImageGallery } from "@/components/post/PostImageGallery";
 import { AboutPageActions } from "@/components/pages/AboutPageActions";
@@ -6,8 +5,7 @@ import { ContributionGraph } from "@/components/analytics/ContributionGraph";
 import { siteTitle, siteUrl } from "@/lib/site-config";
 
 import type { Metadata } from "next";
-import { getPublicPostSlugFilter } from "@/lib/public-post-policy";
-import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getAdminFirestore } from "@/lib/firebase/admin";
 import { getFirestorePageBySlug, getFirestorePublicContributionPosts } from "@/lib/firebase/firestore-content";
 
 export const revalidate = 3600;
@@ -29,12 +27,7 @@ export const metadata: Metadata = {
 
 async function getAboutPage() {
   try {
-    if (isFirestoreContentBackendEnabled()) return await getFirestorePageBySlug(getAdminFirestore(), "about");
-
-    const page = await prisma.page.findUnique({
-      where: { slug: "about" },
-    });
-    return page;
+    return await getFirestorePageBySlug(getAdminFirestore(), "about");
   } catch (error) {
     console.error("Error fetching about page:", error);
     return null;
@@ -51,29 +44,8 @@ export interface ContributionPost {
 
 async function getContributionPosts(): Promise<ContributionPost[]> {
   try {
-    if (isFirestoreContentBackendEnabled()) {
-      const posts = await getFirestorePublicContributionPosts(getAdminFirestore());
-      return posts.map((post) => ({ ...post, createdAt: post.createdAt.toISOString() }));
-    }
-
-    const posts = await prisma.post.findMany({
-      where: { published: true, slug: getPublicPostSlugFilter() },
-      select: {
-        id: true,
-        title: true,
-        slug: true,
-        type: true,
-        createdAt: true,
-      },
-      orderBy: { createdAt: "desc" },
-    });
-    return posts.map((post) => ({
-      id: post.id,
-      title: post.title,
-      slug: post.slug,
-      type: post.type,
-      createdAt: post.createdAt.toISOString(),
-    }));
+    const posts = await getFirestorePublicContributionPosts(getAdminFirestore());
+    return posts.map((post) => ({ ...post, createdAt: post.createdAt.toISOString() }));
   } catch (error) {
     console.error("Error fetching contribution posts:", error);
     return [];

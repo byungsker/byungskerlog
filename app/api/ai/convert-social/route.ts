@@ -4,8 +4,7 @@ import { openai } from "@ai-sdk/openai";
 import { ApiError, handleApiError } from "@/lib/api/errors";
 import { getAuthUser } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { prisma } from "@/lib/prisma";
-import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getAdminFirestore } from "@/lib/firebase/admin";
 import {
   getFirestoreAiKnowledgePreset,
   updateFirestoreAiKnowledgePreset,
@@ -53,29 +52,16 @@ export async function POST(request: NextRequest) {
       throw ApiError.validationError("사전 지식을 선택해주세요.");
     }
 
-    const usesFirestore = isFirestoreContentBackendEnabled();
-    const preset = usesFirestore
-      ? await getFirestoreAiKnowledgePreset(getAdminFirestore(), presetId)
-      : await prisma.aIKnowledgePreset.findUnique({
-          where: { id: presetId },
-          include: { references: true },
-        });
+    const preset = await getFirestoreAiKnowledgePreset(getAdminFirestore(), presetId);
 
     if (!preset) {
       throw ApiError.notFound("사전 지식");
     }
 
-    if (usesFirestore) {
-      const updatedPreset = await updateFirestoreAiKnowledgePreset(getAdminFirestore(), presetId, {
-        lastUsedAt: new Date(),
-      });
-      if (!updatedPreset) throw ApiError.notFound("사전 지식");
-    } else {
-      await prisma.aIKnowledgePreset.update({
-        where: { id: presetId },
-        data: { lastUsedAt: new Date() },
-      });
-    }
+    const updatedPreset = await updateFirestoreAiKnowledgePreset(getAdminFirestore(), presetId, {
+      lastUsedAt: new Date(),
+    });
+    if (!updatedPreset) throw ApiError.notFound("사전 지식");
 
     const referenceContext =
       preset.references.length > 0

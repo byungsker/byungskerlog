@@ -41,6 +41,7 @@ describe("관리자 게시글 조회 기록 GET /api/posts/[id]/viewers", () => 
     mockGetAdminFirestore.mockReset();
     mockIsFirestoreAnalyticsEnabled.mockReset().mockReturnValue(false);
     mockGetFirestorePostViewerPage.mockReset();
+    mockGetAdminFirestore.mockReturnValue({});
   });
 
   it("비로그인 사용자는 조회 IP를 볼 수 없다", async () => {
@@ -69,17 +70,16 @@ describe("관리자 게시글 조회 기록 GET /api/posts/[id]/viewers", () => 
   it("관리자에게 조회 기록별 IP, visitorId, user-agent 원문을 반환한다", async () => {
     mockGetAuthUser.mockResolvedValue({ id: "admin-1" } as Awaited<ReturnType<typeof getAuthUser>>);
     mockIsAuthorizedAdmin.mockReturnValue(true);
-    mockPrisma.post.findUnique.mockResolvedValue({ id: "post-1", title: "테스트 포스트" });
-    mockPrisma.$queryRaw
-      .mockResolvedValueOnce([
-        {
-          uniqueVisitorCount: 3,
-          uniqueIpCount: 2,
-          viewRecords: 5,
-          viewRecordsWithIp: 4,
-        },
-      ])
-      .mockResolvedValueOnce([
+    mockGetFirestorePostViewerPage.mockResolvedValue({
+      post: { id: "post-1", title: "테스트 포스트" },
+      summary: {
+        uniqueVisitorCount: 3,
+        uniqueIpCount: 2,
+        viewRecords: 5,
+        viewRecordsWithIp: 4,
+        viewRecordsWithoutIp: 1,
+      },
+      records: [
         {
           ipAddress: "203.0.113.7",
           visitorId: "visitor-1",
@@ -92,7 +92,9 @@ describe("관리자 게시글 조회 기록 GET /api/posts/[id]/viewers", () => 
           userAgent: "unknown",
           viewedAt: new Date("2026-08-26T00:00:00.000Z"),
         },
-      ]);
+      ],
+      pagination: { page: 1, limit: 50, total: 5, totalPages: 1 },
+    });
 
     const response = await GET(createRequest("/api/posts/post-1/viewers?page=1&limit=50"), {
       params: Promise.resolve({ id: "post-1" }),
@@ -129,17 +131,18 @@ describe("관리자 게시글 조회 기록 GET /api/posts/[id]/viewers", () => 
   it("범위를 벗어난 페이지는 마지막 페이지로 보정하고 limit을 제한한다", async () => {
     mockGetAuthUser.mockResolvedValue({ id: "admin-1" } as Awaited<ReturnType<typeof getAuthUser>>);
     mockIsAuthorizedAdmin.mockReturnValue(true);
-    mockPrisma.post.findUnique.mockResolvedValue({ id: "post-1", title: "테스트 포스트" });
-    mockPrisma.$queryRaw
-      .mockResolvedValueOnce([
-        {
-          uniqueVisitorCount: 5,
-          uniqueIpCount: 4,
-          viewRecords: 5,
-          viewRecordsWithIp: 5,
-        },
-      ])
-      .mockResolvedValueOnce([]);
+    mockGetFirestorePostViewerPage.mockResolvedValue({
+      post: { id: "post-1", title: "테스트 포스트" },
+      summary: {
+        uniqueVisitorCount: 5,
+        uniqueIpCount: 4,
+        viewRecords: 5,
+        viewRecordsWithIp: 5,
+        viewRecordsWithoutIp: 0,
+      },
+      records: [],
+      pagination: { page: 1, limit: 100, total: 5, totalPages: 1 },
+    });
 
     const response = await GET(createRequest("/api/posts/post-1/viewers?page=999&limit=9999"), {
       params: Promise.resolve({ id: "post-1" }),
@@ -148,7 +151,7 @@ describe("관리자 게시글 조회 기록 GET /api/posts/[id]/viewers", () => 
 
     expect(response.status).toBe(200);
     expect(data.pagination).toMatchObject({ page: 1, limit: 100, total: 5, totalPages: 1 });
-    expect(mockPrisma.$queryRaw).toHaveBeenCalledTimes(2);
+    expect(mockGetFirestorePostViewerPage).toHaveBeenCalledWith({}, "post-1", { page: 999, limit: 100 });
   });
 
   it("Firestore analytics가 활성화되면 상세 조회 기록을 Firestore에서 반환한다", async () => {

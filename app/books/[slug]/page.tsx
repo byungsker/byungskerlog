@@ -1,10 +1,9 @@
 import { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { prisma } from "@/lib/prisma";
 import { getAuthUser } from "@/lib/auth";
 import { BookDetailPageClient } from "./BookDetailPageClient";
 import { siteConfig, siteTitle, siteUrl } from "@/lib/site-config";
-import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getAdminFirestore } from "@/lib/firebase/admin";
 import { getFirestoreBookBySlug } from "@/lib/firebase/firestore-content";
 
 interface BookDetailPageProps {
@@ -12,23 +11,7 @@ interface BookDetailPageProps {
 }
 
 async function getBook(slug: string) {
-  if (isFirestoreContentBackendEnabled()) return getFirestoreBookBySlug(getAdminFirestore(), slug);
-
-  return await prisma.book.findUnique({
-    where: { slug },
-    include: {
-      posts: {
-        select: {
-          id: true,
-          title: true,
-          slug: true,
-          excerpt: true,
-          createdAt: true,
-        },
-        orderBy: { createdAt: "desc" },
-      },
-    },
-  });
+  return getFirestoreBookBySlug(getAdminFirestore(), slug);
 }
 
 export async function generateMetadata({ params }: BookDetailPageProps): Promise<Metadata> {

@@ -272,7 +272,7 @@ async function clearPostReference(db: Firestore, field: "bookId" | "seriesId", i
   }
 }
 
-async function resolveFirestoreDraftTagIds(db: Firestore, names: string[]): Promise<string[]> {
+export async function resolveFirestoreTagIds(db: Firestore, names: string[]): Promise<string[]> {
   const requestedNames = names.filter((name, index) => {
     if (typeof name !== "string") return false;
     const normalizedName = name.toLocaleLowerCase();
@@ -420,7 +420,7 @@ export async function createFirestoreDraft(
     authorId: input.authorId,
     createdAt: now,
     updatedAt: now,
-    tagIds: await resolveFirestoreDraftTagIds(db, input.tags ?? []),
+    tagIds: await resolveFirestoreTagIds(db, input.tags ?? []),
   };
   await reference.create(draft);
   return toDraft(reference.id, draft);
@@ -440,7 +440,7 @@ export async function updateFirestoreDraft(
       ? Array.isArray(current.tagIds)
         ? current.tagIds.filter((tagId): tagId is string => typeof tagId === "string")
         : []
-      : await resolveFirestoreDraftTagIds(db, updates.tags);
+      : await resolveFirestoreTagIds(db, updates.tags);
   const next = {
     ...current,
     ...(updates.title !== undefined && { title: updates.title }),

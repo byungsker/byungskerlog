@@ -68,7 +68,7 @@ describe("GET /api/drafts", () => {
     ];
 
     mockGetAuthUser.mockResolvedValue({ id: "user-1" } as Awaited<ReturnType<typeof getAuthUser>>);
-    mockPrisma.draft.findMany.mockResolvedValue(mockDrafts);
+    mockGetFirestoreDrafts.mockResolvedValue(mockDrafts);
 
     const response = await GET();
     const data = await response.json();
@@ -76,10 +76,7 @@ describe("GET /api/drafts", () => {
     expect(response.status).toBe(200);
     expect(data).toHaveLength(1);
     expect(data[0].title).toBe("임시저장 글");
-    expect(mockPrisma.draft.findMany).toHaveBeenCalledWith({
-      where: { authorId: "user-1" },
-      orderBy: { updatedAt: "desc" },
-    });
+    expect(mockGetFirestoreDrafts).toHaveBeenCalledWith({}, "user-1");
   });
 
   it("인증되지 않은 사용자는 401 에러를 받는다", async () => {
@@ -108,7 +105,7 @@ describe("POST /api/drafts", () => {
 
   it("인증된 사용자가 임시저장을 생성할 수 있다", async () => {
     mockGetAuthUser.mockResolvedValue({ id: "user-1" } as Awaited<ReturnType<typeof getAuthUser>>);
-    mockPrisma.draft.create.mockResolvedValue({
+    mockCreateFirestoreDraft.mockResolvedValue({
       id: "new-draft",
       title: "새 임시저장",
       content: "내용",
@@ -127,7 +124,12 @@ describe("POST /api/drafts", () => {
 
     expect(response.status).toBe(201);
     expect(data.title).toBe("새 임시저장");
-    expect(mockPrisma.draft.create).toHaveBeenCalled();
+    expect(mockCreateFirestoreDraft).toHaveBeenCalledWith({}, {
+      title: "새 임시저장",
+      content: "내용",
+      authorId: "user-1",
+      tags: undefined,
+    });
   });
 
   it("인증되지 않은 사용자는 401 에러를 받는다", async () => {
@@ -147,7 +149,7 @@ describe("POST /api/drafts", () => {
 
   it("빈 body로도 임시저장을 생성할 수 있다", async () => {
     mockGetAuthUser.mockResolvedValue({ id: "user-1" } as Awaited<ReturnType<typeof getAuthUser>>);
-    mockPrisma.draft.create.mockResolvedValue({
+    mockCreateFirestoreDraft.mockResolvedValue({
       id: "new-draft",
       title: "",
       content: "",

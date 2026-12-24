@@ -1,11 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
 import { getAuthUser } from "@/lib/auth";
 import { revalidatePath } from "next/cache";
-import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getAdminFirestore } from "@/lib/firebase/admin";
 import { upsertFirestorePageBySlug } from "@/lib/firebase/firestore-admin-content";
 import { getFirestorePageBySlug } from "@/lib/firebase/firestore-content";
-import { syncFirestorePageFromPrisma } from "@/lib/firebase/firestore-content-sync";
 
 const DEFAULT_ABOUT_CONTENT = `프로덕트 디자이너로 커리어를 시작하여 현재는 프론트엔드 개발을 하고 있습니다.
 
@@ -27,33 +25,14 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   try {
     const { slug } = await params;
 
-    if (isFirestoreContentBackendEnabled()) {
-      let page = await getFirestorePageBySlug(getAdminFirestore(), slug);
-      if (!page && slug === "about") {
-        page = await upsertFirestorePageBySlug(getAdminFirestore(), {
-          slug: "about",
-          title: "About",
-          content: DEFAULT_ABOUT_CONTENT,
-        });
-      }
-
-      return page ? NextResponse.json(page) : NextResponse.json({ error: "Page not found" }, { status: 404 });
-    }
-
-    let page = await prisma.page.findUnique({
-      where: { slug },
-    });
-
+    let page = await getFirestorePageBySlug(getAdminFirestore(), slug);
     if (!page && slug === "about") {
-      page = await prisma.page.create({
-        data: {
-          slug: "about",
-          title: "About",
-          content: DEFAULT_ABOUT_CONTENT,
-        },
+      page = await upsertFirestorePageBySlug(getAdminFirestore(), {
+        slug: "about",
+        title: "About",
+        content: DEFAULT_ABOUT_CONTENT,
       });
     }
-
     if (!page) {
       return NextResponse.json({ error: "Page not found" }, { status: 404 });
     }
@@ -82,28 +61,7 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
     }
 
-    if (isFirestoreContentBackendEnabled()) {
-      const page = await upsertFirestorePageBySlug(getAdminFirestore(), { slug, title, content });
-      revalidatePath(`/${slug}`);
-      return NextResponse.json(page);
-    }
-
-    // Upsert page (create if doesn't exist, update if exists)
-    const page = await prisma.page.upsert({
-      where: { slug },
-      update: {
-        title,
-        content,
-      },
-      create: {
-        slug,
-        title,
-        content,
-      },
-    });
-    await syncFirestorePageFromPrisma(page.id);
-
-    // Revalidate the page
+    const page = await upsertFirestorePageBySlug(getAdminFirestore(), { slug, title, content });
     revalidatePath(`/${slug}`);
 
     return NextResponse.json(page);

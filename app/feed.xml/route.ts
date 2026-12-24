@@ -1,7 +1,5 @@
-import { prisma } from "@/lib/prisma";
-import { getPublicPostSlugFilter } from "@/lib/public-post-policy";
 import { siteConfig } from "@/lib/site-config";
-import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getAdminFirestore } from "@/lib/firebase/admin";
 import { getFirestoreFeedPosts } from "@/lib/firebase/firestore-content";
 
 const siteUrl = siteConfig.url;
@@ -17,27 +15,7 @@ export async function GET() {
   }[] = [];
 
   try {
-    if (isFirestoreContentBackendEnabled()) {
-      posts = await getFirestoreFeedPosts(getAdminFirestore());
-    } else {
-      const rawPosts = await prisma.post.findMany({
-        where: { published: true, slug: getPublicPostSlugFilter() },
-        orderBy: { createdAt: "desc" },
-        take: 20,
-        select: {
-          slug: true,
-          title: true,
-          excerpt: true,
-          createdAt: true,
-          type: true,
-          tags: { select: { name: true } },
-        },
-      });
-      posts = rawPosts.map((p) => ({
-        ...p,
-        tags: p.tags.map((t) => t.name),
-      }));
-    }
+    posts = await getFirestoreFeedPosts(getAdminFirestore());
   } catch {
     /* intentionally empty - posts defaults to [] */
   }

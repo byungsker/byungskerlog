@@ -1,7 +1,6 @@
 import { Metadata } from "next";
-import { prisma } from "@/lib/prisma";
 import { BooksPageClient } from "./BooksPageClient";
-import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getAdminFirestore } from "@/lib/firebase/admin";
 import { getFirestoreBookList } from "@/lib/firebase/firestore-content";
 
 export const dynamic = "force-dynamic";
@@ -12,16 +11,7 @@ export const metadata: Metadata = {
 };
 
 async function getBooks() {
-  if (isFirestoreContentBackendEnabled()) return getFirestoreBookList(getAdminFirestore());
-
-  return await prisma.book.findMany({
-    include: {
-      _count: {
-        select: { posts: true },
-      },
-    },
-    orderBy: { finishedAt: "desc" },
-  });
+  return getFirestoreBookList(getAdminFirestore());
 }
 
 export default async function BooksPage() {

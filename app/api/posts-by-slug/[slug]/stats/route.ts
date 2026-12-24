@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
 import { getDistinctPostViewWindowStats } from "@/lib/analytics/post-view-stats";
-import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getAdminFirestore } from "@/lib/firebase/admin";
 import { getFirestorePublishedPostIdBySlug } from "@/lib/firebase/firestore-content";
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
@@ -9,9 +8,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const { slug } = await params;
 
     // Find post by slug
-    const postId = isFirestoreContentBackendEnabled()
-      ? await getFirestorePublishedPostIdBySlug(getAdminFirestore(), slug)
-      : (await prisma.post.findFirst({ where: { slug, published: true }, select: { id: true } }))?.id;
+    const postId = await getFirestorePublishedPostIdBySlug(getAdminFirestore(), slug);
 
     if (!postId) {
       return NextResponse.json({ error: "Post not found" }, { status: 404 });

@@ -15,9 +15,6 @@ vi.mock("@/lib/firebase/admin", () => ({
 vi.mock("@/lib/firebase/firestore-content", () => ({
   getFirestorePageBySlug: vi.fn(),
 }));
-vi.mock("@/lib/firebase/firestore-content-sync", () => ({
-  syncFirestorePageFromPrisma: vi.fn(),
-}));
 vi.mock("@/lib/firebase/firestore-admin-content", () => ({
   upsertFirestorePageBySlug: vi.fn(),
 }));
@@ -29,7 +26,6 @@ import { GET, PUT } from "@/app/api/pages/[slug]/route";
 import { getAuthUser } from "@/lib/auth";
 import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
 import { getFirestorePageBySlug } from "@/lib/firebase/firestore-content";
-import { syncFirestorePageFromPrisma } from "@/lib/firebase/firestore-content-sync";
 import { upsertFirestorePageBySlug } from "@/lib/firebase/firestore-admin-content";
 import { revalidatePath } from "next/cache";
 
@@ -37,7 +33,6 @@ const mockGetAuthUser = vi.mocked(getAuthUser);
 const mockGetAdminFirestore = vi.mocked(getAdminFirestore);
 const mockIsFirestoreContentBackendEnabled = vi.mocked(isFirestoreContentBackendEnabled);
 const mockGetFirestorePageBySlug = vi.mocked(getFirestorePageBySlug);
-const mockSyncFirestorePageFromPrisma = vi.mocked(syncFirestorePageFromPrisma);
 const mockUpsertFirestorePageBySlug = vi.mocked(upsertFirestorePageBySlug);
 const mockRevalidatePath = vi.mocked(revalidatePath);
 
@@ -55,7 +50,6 @@ describe("/api/pages/[slug]", () => {
     mockGetAdminFirestore.mockReset();
     mockIsFirestoreContentBackendEnabled.mockReset().mockReturnValue(false);
     mockGetFirestorePageBySlug.mockReset();
-    mockSyncFirestorePageFromPrisma.mockReset();
     mockUpsertFirestorePageBySlug.mockReset();
     mockRevalidatePath.mockReset();
   });
@@ -111,9 +105,11 @@ describe("/api/pages/[slug]", () => {
     expect(mockPrisma.page.create).not.toHaveBeenCalled();
   });
 
-  it("페이지 수정 후 Firestore 문서를 동기화한다", async () => {
+  it("페이지 수정은 Firestore 문서를 직접 upsert한다", async () => {
+    const firestore = {} as ReturnType<typeof getAdminFirestore>;
+    mockGetAdminFirestore.mockReturnValue(firestore);
     mockGetAuthUser.mockResolvedValue({ id: "user-1" } as Awaited<ReturnType<typeof getAuthUser>>);
-    mockPrisma.page.upsert.mockResolvedValue({
+    mockUpsertFirestorePageBySlug.mockResolvedValue({
       id: "page-1",
       slug: "about",
       title: "소개",
@@ -127,7 +123,12 @@ describe("/api/pages/[slug]", () => {
     });
 
     expect(response.status).toBe(200);
-    expect(mockSyncFirestorePageFromPrisma).toHaveBeenCalledWith("page-1");
+    expect(mockUpsertFirestorePageBySlug).toHaveBeenCalledWith(firestore, {
+      slug: "about",
+      title: "소개",
+      content: "변경된 본문",
+    });
+    expect(mockPrisma.page.upsert).not.toHaveBeenCalled();
   });
 
   it("Firestore가 활성화되면 페이지를 Firestore에서 직접 upsert한다", async () => {
@@ -155,6 +156,5 @@ describe("/api/pages/[slug]", () => {
       content: "변경된 본문",
     });
     expect(mockPrisma.page.upsert).not.toHaveBeenCalled();
-    expect(mockSyncFirestorePageFromPrisma).not.toHaveBeenCalled();
   });
 });

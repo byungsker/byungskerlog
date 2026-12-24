@@ -1,13 +1,9 @@
 import Image from "next/image";
 import Link from "next/link";
-import { Book } from "@prisma/client";
+import type { FirestoreBookListItem } from "@/lib/firebase/firestore-content";
 
 interface BookCardProps {
-  book: Book & {
-    _count: {
-      posts: number;
-    };
-  };
+  book: FirestoreBookListItem;
 }
 
 export default function BookCard({ book }: BookCardProps) {

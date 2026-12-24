@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
 import { getAuthUser, isAuthorizedAdmin } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api/errors";
 import { parseAnalyticsDateRange, type AnalyticsDateRange } from "@/lib/analytics/date-range";
 import { getDistinctPostViewCounts } from "@/lib/analytics/post-view-stats";
-import { getAdminFirestore, isFirestoreAnalyticsEnabled, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getAdminFirestore } from "@/lib/firebase/admin";
 import { getFirestoreReadingStatsByPost } from "@/lib/firebase/firestore-analytics";
 import { getFirestorePublishedAnalyticsPosts } from "@/lib/firebase/firestore-content";
 
@@ -14,8 +13,7 @@ type PostType = "LONG" | "SHORT";
 const STAT_TYPES: StatType[] = ["category", "views", "count", "reading"];
 const POST_TYPES: Array<"all" | PostType> = ["all", "LONG", "SHORT"];
 
-interface PostWhereClause {
-  published: true;
+interface PostFilter {
   type?: PostType;
 }
 
@@ -60,22 +58,22 @@ export async function GET(request: NextRequest) {
     }
 
     const postType = getPostType(type);
-    const postWhere: PostWhereClause = { published: true, ...(postType ? { type: postType } : {}) };
+    const postFilter: PostFilter = postType ? { type: postType } : {};
 
     let data;
 
     switch (statType) {
       case "category":
-        data = await getCategoryStats({ ...postWhere, createdAt: dateRange });
+        data = await getCategoryStats({ ...postFilter, createdAt: dateRange });
         break;
       case "views":
-        data = await getViewsStats(postWhere, dateRange);
+        data = await getViewsStats(postFilter, dateRange);
         break;
       case "count":
-        data = await getCountStats({ ...postWhere, createdAt: dateRange });
+        data = await getCountStats({ ...postFilter, createdAt: dateRange });
         break;
       case "reading":
-        data = await getReadingStats(postWhere, dateRange);
+        data = await getReadingStats(postFilter, dateRange);
         break;
     }
 
@@ -85,21 +83,12 @@ export async function GET(request: NextRequest) {
   }
 }
 
-async function getCategoryStats(where: { published: true; type?: PostType; createdAt: AnalyticsDateRange }) {
-  const posts = isFirestoreContentBackendEnabled()
-    ? await getFirestorePublishedAnalyticsPosts(getAdminFirestore(), {
-        type: where.type,
-        createdAt: where.createdAt,
-        includeTags: true,
-      })
-    : await prisma.post.findMany({
-        where,
-        select: {
-          tags: {
-            select: { name: true },
-          },
-        },
-      });
+async function getCategoryStats(where: { type?: PostType; createdAt: AnalyticsDateRange }) {
+  const posts = await getFirestorePublishedAnalyticsPosts(getAdminFirestore(), {
+    type: where.type,
+    createdAt: where.createdAt,
+    includeTags: true,
+  });
 
   const tagCounts: Record<string, number> = {};
   posts.forEach((post) => {
@@ -115,18 +104,10 @@ async function getCategoryStats(where: { published: true; type?: PostType; creat
 }
 
 async function getViewsStats(
-  where: {
-    published: true;
-    type?: PostType;
-  },
+  where: PostFilter,
   dateRange: AnalyticsDateRange
 ) {
-  const posts = isFirestoreContentBackendEnabled()
-    ? await getFirestorePublishedAnalyticsPosts(getAdminFirestore(), { type: where.type })
-    : await prisma.post.findMany({
-        where,
-        select: { id: true, title: true, slug: true },
-      });
+  const posts = await getFirestorePublishedAnalyticsPosts(getAdminFirestore(), { type: where.type });
 
   const postIds = posts.map((p) => p.id);
 
@@ -149,14 +130,11 @@ async function getViewsStats(
     .slice(0, 10);
 }
 
-async function getCountStats(where: { published: true; type?: PostType; createdAt: AnalyticsDateRange }) {
-  const posts = isFirestoreContentBackendEnabled()
-    ? await getFirestorePublishedAnalyticsPosts(getAdminFirestore(), { type: where.type, createdAt: where.createdAt })
-    : await prisma.post.findMany({
-        where,
-        select: { createdAt: true },
-        orderBy: { createdAt: "asc" },
-      });
+async function getCountStats(where: { type?: PostType; createdAt: AnalyticsDateRange }) {
+  const posts = await getFirestorePublishedAnalyticsPosts(getAdminFirestore(), {
+    type: where.type,
+    createdAt: where.createdAt,
+  });
 
   const dateCounts: Record<string, number> = {};
   posts.forEach((post) => {
@@ -170,24 +148,14 @@ async function getCountStats(where: { published: true; type?: PostType; createdA
 }
 
 async function getReadingStats(
-  where: {
-    published: true;
-    type?: PostType;
-  },
+  where: PostFilter,
   dateRange: AnalyticsDateRange
 ) {
   if (where.type === "SHORT") {
     return [];
   }
 
-  const longWhere = { ...where, type: "LONG" as const };
-
-  const posts = isFirestoreContentBackendEnabled()
-    ? await getFirestorePublishedAnalyticsPosts(getAdminFirestore(), { type: "LONG" })
-    : await prisma.post.findMany({
-        where: longWhere,
-        select: { id: true, title: true, slug: true },
-      });
+  const posts = await getFirestorePublishedAnalyticsPosts(getAdminFirestore(), { type: "LONG" });
 
   const postIds = posts.map((p) => p.id);
 
@@ -195,36 +163,11 @@ async function getReadingStats(
     return [];
   }
 
-  let sessionMap: Map<string, { total: number; avgDepth: number }>;
-  let completedMap: Map<string, number>;
-  if (isFirestoreAnalyticsEnabled()) {
-    const stats = await getFirestoreReadingStatsByPost(getAdminFirestore(), postIds, dateRange);
-    sessionMap = new Map(
-      [...stats].map(([postId, value]) => [postId, { total: value.sessions, avgDepth: value.averageDepth }])
-    );
-    completedMap = new Map([...stats].map(([postId, value]) => [postId, value.completed]));
-  } else {
-    const [sessions, completedCounts] = await Promise.all([
-      prisma.readingSession.groupBy({
-        by: ["postId"],
-        where: { postId: { in: postIds }, createdAt: dateRange },
-        _count: { id: true },
-        _avg: { maxScrollDepth: true },
-      }),
-      prisma.readingSession.groupBy({
-        by: ["postId"],
-        where: {
-          postId: { in: postIds },
-          completed: true,
-          createdAt: dateRange,
-        },
-        _count: { id: true },
-      }),
-    ]);
-
-    sessionMap = new Map(sessions.map((s) => [s.postId, { total: s._count.id, avgDepth: s._avg.maxScrollDepth || 0 }]));
-    completedMap = new Map(completedCounts.map((c) => [c.postId, c._count.id]));
-  }
+  const stats = await getFirestoreReadingStatsByPost(getAdminFirestore(), postIds, dateRange);
+  const sessionMap = new Map(
+    [...stats].map(([postId, value]) => [postId, { total: value.sessions, avgDepth: value.averageDepth }])
+  );
+  const completedMap = new Map([...stats].map(([postId, value]) => [postId, value.completed]));
 
   return posts
     .map((post) => {

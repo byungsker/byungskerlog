@@ -76,7 +76,9 @@ describe("GET /api/series", () => {
       },
     ];
 
-    mockPrisma.series.findMany.mockResolvedValue(mockSeries);
+    const firestore = {} as ReturnType<typeof getAdminFirestore>;
+    mockGetAdminFirestore.mockReturnValue(firestore);
+    mockGetFirestoreSeriesList.mockResolvedValue(mockSeries as never);
 
     const response = await GET();
     const data = await response.json();
@@ -85,6 +87,7 @@ describe("GET /api/series", () => {
     expect(data).toHaveLength(1);
     expect(data[0].name).toBe("React 시리즈");
     expect(data[0]._count.posts).toBe(5);
+    expect(mockGetFirestoreSeriesList).toHaveBeenCalledWith(firestore);
   });
 
   it("Firestore content backend가 활성화되면 Firestore에서 시리즈 목록을 조회한다", async () => {
@@ -134,8 +137,10 @@ describe("POST /api/series", () => {
   });
 
   it("인증된 사용자가 시리즈를 생성할 수 있다", async () => {
+    const firestore = {} as ReturnType<typeof getAdminFirestore>;
+    mockGetAdminFirestore.mockReturnValue(firestore);
     mockGetAuthUser.mockResolvedValue({ id: "user-1" } as Awaited<ReturnType<typeof getAuthUser>>);
-    mockPrisma.series.create.mockResolvedValue({
+    mockCreateFirestoreSeries.mockResolvedValue({
       id: "new-series",
       name: "새 시리즈",
       slug: "new-series",
@@ -154,7 +159,11 @@ describe("POST /api/series", () => {
 
     expect(response.status).toBe(201);
     expect(data.name).toBe("새 시리즈");
-    expect(mockPrisma.series.create).toHaveBeenCalled();
+    expect(mockCreateFirestoreSeries).toHaveBeenCalledWith(firestore, {
+      name: "새 시리즈",
+      slug: "새-시리즈",
+      description: "설명",
+    });
   });
 
   it("인증되지 않은 사용자는 401 에러를 받는다", async () => {

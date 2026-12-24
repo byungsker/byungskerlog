@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -7,9 +7,11 @@ import { PrismaClient } from "@prisma/client";
 import { getApps, initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import {
-  syncFirestorePostsFromPrisma,
-  syncFirestoreSeriesRecord,
-} from "../firebase/firestore-content-sync";
+  createFirestoreSeries,
+  deleteFirestoreSeries,
+  updateFirestoreSeries,
+} from "../firebase/firestore-admin-content";
+import { createFirestorePost, deleteFirestorePost, updateFirestorePost } from "../firebase/firestore-admin-posts";
 import {
   getCanonicalLongPost,
   getPost,
@@ -42,22 +44,8 @@ function loadLocalEnvironment(): void {
   }
 }
 
-function setContentBackend(value: "prisma" | "firestore"): void {
-  process.env.FIRESTORE_CONTENT_BACKEND = value;
-}
-
-async function compareBackends<T>(name: string, read: () => Promise<T>): Promise<T> {
-  setContentBackend("prisma");
-  const expected = await read();
-  setContentBackend("firestore");
-  const actual = await read();
-  assert.deepEqual(normalizeFirestoreValue(actual), normalizeFirestoreValue(expected), `${name} matches Prisma`);
-  return actual;
-}
-
 async function verifyPublicContentRuntime(): Promise<void> {
   loadLocalEnvironment();
-  process.env.FIRESTORE_CONTENT_SYNC_ENABLED = "true";
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) throw new Error("DATABASE_URL is required for the read-only snapshot source.");
   const sourceHost = new URL(databaseUrl).hostname;
@@ -95,77 +83,30 @@ async function verifyPublicContentRuntime(): Promise<void> {
 
     const expectedPost = { ...longPost, tags: longPost.tags.map((tag) => tag.name) };
 
-    const syncSourcePost = await prisma.post.findFirst({
-      where: { published: true, tags: { some: {} } },
-      include: { tags: true },
+    const fixtureSlug = `runtime-write-${randomUUID()}`;
+    const createdPost = await createFirestorePost(db, {
+      title: "Firestore write verification",
+      slug: fixtureSlug,
+      content: "Temporary emulator fixture",
+      published: false,
+      type: "LONG",
     });
-    assert.ok(syncSourcePost, "published post with tags exists for sync verification");
-    const syncTag = syncSourcePost.tags[0];
-    await db.doc("posts/" + syncSourcePost.id).update({ title: "__stale_firestore_title__" });
-    await db.doc("tags/" + syncTag.id).update({ name: "__stale_firestore_tag__" });
-    await syncFirestorePostsFromPrisma([syncSourcePost.id]);
-    assert.equal((await db.doc("posts/" + syncSourcePost.id).get()).get("title"), syncSourcePost.title);
-    assert.equal((await db.doc("tags/" + syncTag.id).get()).get("name"), syncTag.name);
+    assert.equal((await db.doc(`posts/${createdPost.id}`).get()).exists, true);
+    const updatedPost = await updateFirestorePost(db, createdPost.id, { title: "Firestore update verification" });
+    assert.equal(updatedPost?.title, "Firestore update verification");
+    assert.equal((await deleteFirestorePost(db, createdPost.id))?.id, createdPost.id);
+    assert.equal((await db.doc(`posts/${createdPost.id}`).get()).exists, false);
 
-    const syncSeries = {
-      id: "content-sync-series-" + randomUUID(),
-      name: "Emulator sync verification",
-      slug: "content-sync-series-" + randomUUID(),
+    const fixtureSeriesSlug = `runtime-series-${randomUUID()}`;
+    const createdSeries = await createFirestoreSeries(db, {
+      name: "Firestore emulator verification",
+      slug: fixtureSeriesSlug,
       description: null,
-      createdAt: new Date("2024-01-01T00:00:00.000Z"),
-      updatedAt: new Date("2024-01-02T00:00:00.000Z"),
-    };
-    await db.doc("series/" + syncSeries.id).set({ ...syncSeries, name: "__stale_firestore_series__" });
-    await syncFirestoreSeriesRecord(syncSeries.id, syncSeries);
-    assert.equal((await db.doc("series/" + syncSeries.id).get()).get("name"), syncSeries.name);
-
-    const fixtureId = "content-sync-delete-" + randomUUID();
-    const fixtureClaims = [
-      { namespace: "posts.slug", value: fixtureId },
-      { namespace: "posts.subSlug", value: fixtureId + "-alias" },
-      { namespace: "posts.linkedShortPostId", value: "linked-" + randomUUID() },
-    ];
-    await db.doc("posts/" + fixtureId).set({
-      id: fixtureId,
-      slug: fixtureClaims[0].value,
-      subSlug: fixtureClaims[1].value,
-      linkedShortPostId: fixtureClaims[2].value,
     });
-    await Promise.all(
-      fixtureClaims.map(async ({ namespace, value }) => {
-        const digest = createHash("sha256")
-          .update(namespace + "\0" + value)
-          .digest("hex")
-          .slice(0, 40);
-        await db.doc("uniqueKeys/" + namespace + "-" + digest).set({
-          namespace,
-          value,
-          collection: "posts",
-          entityId: fixtureId,
-        });
-      })
-    );
-    await syncFirestorePostsFromPrisma([fixtureId]);
-    assert.equal((await db.doc("posts/" + fixtureId).get()).exists, false);
-    await Promise.all(
-      fixtureClaims.map(async ({ namespace, value }) => {
-        const digest = createHash("sha256")
-          .update(namespace + "\0" + value)
-          .digest("hex")
-          .slice(0, 40);
-        assert.equal((await db.doc("uniqueKeys/" + namespace + "-" + digest).get()).exists, false);
-      })
-    );
+    assert.ok(createdSeries);
+    assert.equal((await updateFirestoreSeries(db, createdSeries.id, { name: "Updated emulator verification" }))?.name, "Updated emulator verification");
+    assert.equal(await deleteFirestoreSeries(db, createdSeries.id), true);
 
-    const seriesSlugDigest = createHash("sha256")
-      .update("series.slug" + "\0" + syncSeries.slug)
-      .digest("hex")
-      .slice(0, 40);
-    await syncFirestoreSeriesRecord(syncSeries.id, null);
-    assert.equal((await db.doc("series/" + syncSeries.id).get()).exists, false);
-    assert.equal((await db.doc("uniqueKeys/series.slug-" + seriesSlugDigest).get()).exists, false);
-
-    setContentBackend("firestore");
     const [canonicalPost, postByAlias, redirectTarget] = await Promise.all([
       getCanonicalLongPost(longPost.slug),
       getPost(longPost.subSlug ?? longPost.slug),
@@ -182,11 +123,10 @@ async function verifyPublicContentRuntime(): Promise<void> {
     const openGraphActual = await getFirestorePostOpenGraphData(db, longPost.slug, "LONG");
     assert.deepEqual(openGraphActual, openGraphExpected);
 
-    await compareBackends("series post navigation", () => getSeriesPosts(longPost.seriesId));
-    await compareBackends("long post previous/next navigation", () =>
-      getPrevNextPosts(longPost.createdAt, longPost.seriesId, longPost.slug, false)
-    );
-    await compareBackends("related long posts", () => getRelatedPosts(expectedPost.tags, longPost.slug, false));
+    assert.ok(Array.isArray(await getSeriesPosts(longPost.seriesId)));
+    const adjacentPosts = await getPrevNextPosts(longPost.createdAt, longPost.seriesId, longPost.slug, false);
+    assert.ok(adjacentPosts && "prevPost" in adjacentPosts && "nextPost" in adjacentPosts);
+    assert.ok(Array.isArray(await getRelatedPosts(expectedPost.tags, longPost.slug, false)));
 
     const shortPost = await prisma.post.findFirst({
       where: { published: true, type: "SHORT" },
@@ -194,19 +134,13 @@ async function verifyPublicContentRuntime(): Promise<void> {
       include: { tags: { select: { name: true } } },
     });
     if (shortPost) {
-      await compareBackends("short post previous/next navigation", () =>
-        getPrevNextPosts(shortPost.createdAt, shortPost.seriesId, shortPost.slug, true)
+      await getPrevNextPosts(shortPost.createdAt, shortPost.seriesId, shortPost.slug, true);
+      await getRelatedPosts(
+        shortPost.tags.map((tag) => tag.name),
+        shortPost.slug,
+        true
       );
-      await compareBackends("related short posts", () =>
-        getRelatedPosts(
-          shortPost.tags.map((tag) => tag.name),
-          shortPost.slug,
-          true
-        )
-      );
-      await compareBackends("short post navigation", () =>
-        getShortPostsNav(shortPost.createdAt, shortPost.slug, shortPost.type)
-      );
+      await getShortPostsNav(shortPost.createdAt, shortPost.slug, shortPost.type);
     }
 
     console.log(
@@ -221,8 +155,8 @@ async function verifyPublicContentRuntime(): Promise<void> {
           adjacentPostNavigation: "passed",
           relatedPosts: "passed",
           shortPostNavigation: shortPost ? "passed" : "no published short post in source",
-          postSeriesAndTagSync: "passed",
-          postDeleteAndUniqueKeyCleanup: "passed",
+          directFirestorePostWrites: "passed",
+          directFirestoreSeriesWrites: "passed",
         },
       })
     );

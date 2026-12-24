@@ -1,5 +1,4 @@
 import { notFound } from "next/navigation";
-import { prisma } from "@/lib/prisma";
 import Link from "next/link";
 import Image from "next/image";
 import type { Metadata } from "next";
@@ -9,9 +8,8 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { calculateReadingTime } from "@/lib/reading-time";
-import { getPublicPostSlugFilter } from "@/lib/public-post-policy";
 import { isPostIndexable } from "@/lib/content-policy";
-import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getAdminFirestore } from "@/lib/firebase/admin";
 import { getFirestoreSeriesBySlug } from "@/lib/firebase/firestore-content";
 import { siteTitle, siteUrl } from "@/lib/site-config";
 
@@ -24,31 +22,7 @@ interface SeriesDetailPageProps {
 async function getSeriesBySlug(slug: string) {
   try {
     const decodedSlug = decodeURIComponent(slug);
-    if (isFirestoreContentBackendEnabled()) {
-      return await getFirestoreSeriesBySlug(getAdminFirestore(), decodedSlug);
-    }
-
-    const series = await prisma.series.findUnique({
-      where: { slug: decodedSlug },
-      include: {
-        posts: {
-          where: { published: true, slug: getPublicPostSlugFilter() },
-          orderBy: { createdAt: "asc" },
-          select: {
-            id: true,
-            slug: true,
-            title: true,
-            excerpt: true,
-            content: true,
-            type: true,
-            thumbnail: true,
-            tags: true,
-            createdAt: true,
-          },
-        },
-      },
-    });
-    return series;
+    return await getFirestoreSeriesBySlug(getAdminFirestore(), decodedSlug);
   } catch {
     return null;
   }

@@ -1,4 +1,3 @@
-import type { Prisma } from "@prisma/client";
 import {
   Timestamp,
   type DocumentData,
@@ -9,22 +8,40 @@ import {
 import { isPostIndexable } from "@/lib/content-policy";
 import { PUBLICLY_SUPPRESSED_POST_SLUGS, isPublicPostSlug } from "@/lib/public-post-policy";
 
-export type PostDetailWithRelations = Prisma.PostGetPayload<{
-  include: {
-    series: true;
-    tags: { select: { name: true } };
-    linkedShortPost: { select: { slug: true; title: true } };
-    linkedLongPost: { select: { slug: true; title: true } };
-  };
-}>;
+export interface PostDetailWithRelations {
+  id: string;
+  slug: string;
+  subSlug: string | null;
+  title: string;
+  content: string;
+  excerpt: string | null;
+  published: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+  seriesId: string | null;
+  thumbnail: string | null;
+  type: "LONG" | "SHORT";
+  linkedinUrl: string | null;
+  threadsUrl: string | null;
+  linkedinContent: string | null;
+  threadsContent: string[];
+  linkedShortPostId: string | null;
+  bookId: string | null;
+  series: { id: string; name: string; slug: string; description: string | null; createdAt: Date; updatedAt: Date } | null;
+  tags: Array<{ name: string }>;
+  linkedShortPost: { slug: string; title: string } | null;
+  linkedLongPost: { slug: string; title: string } | null;
+}
 
-export type SeriesWithPostCount = Prisma.SeriesGetPayload<{
-  include: {
-    _count: {
-      select: { posts: true };
-    };
-  };
-}>;
+export interface SeriesWithPostCount {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  _count: { posts: number };
+}
 
 export type FirestoreBook = {
   id: string;

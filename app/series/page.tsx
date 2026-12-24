@@ -4,9 +4,7 @@ import { BookOpen, FileText, Calendar } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { format } from "date-fns";
-import { prisma } from "@/lib/prisma";
-import { getPublicPostSlugFilter } from "@/lib/public-post-policy";
-import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getAdminFirestore } from "@/lib/firebase/admin";
 import { getFirestorePublicSeriesList } from "@/lib/firebase/firestore-content";
 import { siteTitle, siteUrl } from "@/lib/site-config";
 
@@ -27,32 +25,7 @@ export const metadata: Metadata = {
 
 async function getSeries() {
   try {
-    if (isFirestoreContentBackendEnabled()) {
-      return await getFirestorePublicSeriesList(getAdminFirestore());
-    }
-
-    const series = await prisma.series.findMany({
-      orderBy: { updatedAt: "desc" },
-      include: {
-        posts: {
-          where: { published: true, slug: getPublicPostSlugFilter() },
-          orderBy: { createdAt: "asc" },
-          select: {
-            id: true,
-            title: true,
-            thumbnail: true,
-          },
-        },
-        _count: {
-          select: {
-            posts: {
-              where: { published: true, slug: getPublicPostSlugFilter() },
-            },
-          },
-        },
-      },
-    });
-    return series;
+    return await getFirestorePublicSeriesList(getAdminFirestore());
   } catch {
     return [];
   }

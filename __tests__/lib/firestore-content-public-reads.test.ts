@@ -15,6 +15,7 @@ import {
   getFirestorePublicTagList,
   getFirestorePublicPostArchivePage,
   getFirestorePublicSeriesList,
+  getFirestorePostBySlug,
   getFirestoreSeriesBySlug,
   getFirestoreSitemapData,
   getFirestoreTagPageData,
@@ -212,6 +213,13 @@ describe("Firestore public reads", () => {
     }),
     makePost("other-series-post", { slug: "other-post", seriesId: "series-2", published: true }),
   ];
+
+  it("slug 조회는 published 게시글만 반환한다", async () => {
+    const db = makeFirestore({ posts });
+
+    await expect(getFirestorePostBySlug(db, "react-basics")).resolves.toMatchObject({ slug: "react-basics" });
+    await expect(getFirestorePostBySlug(db, "react-draft")).resolves.toBeNull();
+  });
 
   it("book list counts linked posts and keeps finished-date descending order", async () => {
     const result = await getFirestoreBookList(

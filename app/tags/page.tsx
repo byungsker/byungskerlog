@@ -1,10 +1,7 @@
-import { prisma } from "@/lib/prisma";
 import { TagsPageClient } from "@/components/pages/TagsPageClient";
 import type { Metadata } from "next";
-import { getPublicPostSlugFilter } from "@/lib/public-post-policy";
-import { isPostIndexable } from "@/lib/content-policy";
 import { siteTitle, siteUrl } from "@/lib/site-config";
-import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getAdminFirestore } from "@/lib/firebase/admin";
 import { getFirestorePublicTagList } from "@/lib/firebase/firestore-content";
 
 export const revalidate = 3600;
@@ -25,31 +22,8 @@ export const metadata: Metadata = {
 
 async function getAllTags() {
   try {
-    if (isFirestoreContentBackendEnabled()) {
-      const tags = await getFirestorePublicTagList(getAdminFirestore());
-      return tags.map(({ tag, count }) => ({ tag, count }));
-    }
-
-    const tags = await prisma.tag.findMany({
-      select: {
-        name: true,
-        posts: {
-          where: { published: true, slug: getPublicPostSlugFilter() },
-          select: {
-            content: true,
-            type: true,
-          },
-        },
-      },
-      orderBy: {
-        posts: { _count: "desc" },
-      },
-    });
-
-    return tags.flatMap((tag) => {
-      const count = tag.posts.filter((post) => isPostIndexable(post.type, post.content)).length;
-      return count > 0 ? [{ tag: tag.name, count }] : [];
-    });
+    const tags = await getFirestorePublicTagList(getAdminFirestore());
+    return tags.map(({ tag, count }) => ({ tag, count }));
   } catch {
     return [];
   }

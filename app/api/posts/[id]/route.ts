@@ -1,103 +1,56 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
-import { revalidatePostListCaches } from "@/lib/post-cache";
-import { readDetailCacheSnapshot, invalidateDetailChanges } from "@/lib/detail-cache";
 import { revalidatePath } from "next/cache";
+import { revalidatePostListCaches } from "@/lib/post-cache";
+import { invalidateDetailChanges } from "@/lib/detail-cache";
 import { getAuthUser, isAuthorizedAdmin } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api/errors";
-import { buildPostTagsPayload } from "@/lib/server/post-tags";
-import { getAdminFirestore, isFirestoreAnalyticsEnabled } from "@/lib/firebase/admin";
+import { getAdminFirestore } from "@/lib/firebase/admin";
 import { deleteFirestorePostAnalytics } from "@/lib/firebase/firestore-analytics";
-import { syncFirestorePostFromPrisma, syncFirestorePostsFromPrisma } from "@/lib/firebase/firestore-content-sync";
+import { deleteFirestorePost, getFirestoreAdminPost, updateFirestorePost } from "@/lib/firebase/firestore-admin-posts";
 
-function getUniqueConstraintTarget(error: object): string {
-  if (!("meta" in error) || !error.meta || typeof error.meta !== "object" || !("target" in error.meta)) {
-    return "";
-  }
-
-  const target = error.meta.target;
-  return Array.isArray(target) ? target.join(" ").toLowerCase() : String(target).toLowerCase();
+function revalidatePostPages() {
+  revalidatePath("/");
+  revalidatePath("/posts");
+  revalidatePath("/short-posts");
+  revalidatePath("/tags");
+  revalidatePath("/sitemap.xml");
+  revalidatePath("/feed.xml");
+  revalidatePostListCaches();
 }
 
-function getUniqueConstraintModel(error: object): string {
-  if (!("meta" in error) || !error.meta || typeof error.meta !== "object" || !("modelName" in error.meta)) {
-    return "";
-  }
-
-  return String(error.meta.modelName).toLowerCase();
-}
-
-export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function DELETE(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const user = await getAuthUser();
-    if (!user) {
-      throw ApiError.unauthorized();
-    }
-    if (!isAuthorizedAdmin(user)) {
-      throw ApiError.forbidden("Administrator access required");
-    }
+    if (!user) throw ApiError.unauthorized();
+    if (!isAuthorizedAdmin(user)) throw ApiError.forbidden("Administrator access required");
 
     const { id } = await params;
-
-    const post = await prisma.post.findUnique({
-      where: { id },
-      select: { slug: true, subSlug: true, linkedLongPost: { select: { id: true } } },
-    });
-
-    if (!post) {
-      throw ApiError.notFound("Post");
-    }
-
-    const before = await readDetailCacheSnapshot();
-    await prisma.post.delete({
-      where: { id },
-    });
+    const post = await deleteFirestorePost(getAdminFirestore(), id);
+    if (!post) throw ApiError.notFound("Post");
 
     try {
-      if (isFirestoreAnalyticsEnabled()) {
-        await deleteFirestorePostAnalytics(getAdminFirestore(), id);
-      }
+      await deleteFirestorePostAnalytics(getAdminFirestore(), id);
     } catch (analyticsCleanupError) {
       console.error("Failed to clean Firestore analytics after post deletion:", analyticsCleanupError);
     }
 
-    revalidatePath("/");
-    revalidatePath("/posts");
-    revalidatePath("/short-posts");
-    revalidatePath("/tags");
-    await invalidateDetailChanges(before, [id], [], [post.slug, post.subSlug]);
-    revalidatePath("/sitemap.xml");
-    revalidatePath("/feed.xml");
-    revalidatePostListCaches();
-    await syncFirestorePostFromPrisma(id);
-    if (post.linkedLongPost) {
-      await syncFirestorePostFromPrisma(post.linkedLongPost.id);
-    }
-
+    revalidatePostPages();
+    invalidateDetailChanges([post.slug, post.subSlug]);
     return NextResponse.json({ message: "Post deleted successfully" }, { status: 200 });
   } catch (error) {
     return handleApiError(error, "Failed to delete post");
   }
 }
 
-export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-
-    const post = await prisma.post.findUnique({
-      where: { id },
-    });
-
-    if (!post) {
-      throw ApiError.notFound("Post");
-    }
+    const post = await getFirestoreAdminPost(getAdminFirestore(), id);
+    if (!post) throw ApiError.notFound("Post");
     if (!post.published) {
       const user = await getAuthUser();
-      if (!user || !isAuthorizedAdmin(user)) {
-        throw ApiError.notFound("Post");
-      }
+      if (!user || !isAuthorizedAdmin(user)) throw ApiError.notFound("Post");
     }
-
     return NextResponse.json(post);
   } catch (error) {
     return handleApiError(error, "Failed to fetch post");
@@ -107,119 +60,54 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const user = await getAuthUser();
-    if (!user) {
-      throw ApiError.unauthorized();
-    }
-    if (!isAuthorizedAdmin(user)) {
-      throw ApiError.forbidden("Administrator access required");
-    }
+    if (!user) throw ApiError.unauthorized();
+    if (!isAuthorizedAdmin(user)) throw ApiError.forbidden("Administrator access required");
 
     const { id } = await params;
     const body = await request.json();
-    const {
-      title,
-      slug,
-      subSlug,
-      excerpt,
-      content,
-      tags,
-      published,
-      thumbnail,
-      seriesId,
-      type,
-      linkedinUrl,
-      threadsUrl,
-      linkedinContent,
-      threadsContent,
-    } = body;
-    const hasPublicSlugChange = slug !== undefined || subSlug !== undefined;
-    const existingPost = hasPublicSlugChange
-      ? await prisma.post.findUnique({
-          where: { id },
-          select: { slug: true, subSlug: true },
-        })
-      : null;
-
-    const normalizedSlug = typeof slug === "string" ? slug.trim() : slug;
-    const normalizedSubSlug = typeof subSlug === "string" ? subSlug.trim() : subSlug;
-    const publicUrlCandidates = [normalizedSlug, normalizedSubSlug]
-      .filter((value): value is string => typeof value === "string" && value.trim().length > 0)
-      .map((value) => value.trim());
-
-    if (new Set(publicUrlCandidates).size !== publicUrlCandidates.length) {
-      throw ApiError.duplicateEntry("post URL", { field: "url" });
+    const updates: Record<string, unknown> = {};
+    for (const key of [
+      "title",
+      "slug",
+      "subSlug",
+      "excerpt",
+      "content",
+      "published",
+      "thumbnail",
+      "seriesId",
+      "type",
+      "linkedinUrl",
+      "threadsUrl",
+      "linkedinContent",
+      "threadsContent",
+      "linkedShortPostId",
+      "bookId",
+    ]) {
+      if (key in body) updates[key] = body[key];
     }
-
-    if (publicUrlCandidates.length > 0) {
-      const urlConflict = await prisma.post.findFirst({
-        where: {
-          id: { not: id },
-          OR: publicUrlCandidates.flatMap((candidate) => [{ slug: candidate }, { subSlug: candidate }]),
-        },
-        select: { id: true },
-      });
-
-      if (urlConflict) {
-        throw ApiError.duplicateEntry("post URL", { field: "url" });
+    if ("tags" in body) {
+      if (!Array.isArray(body.tags) || body.tags.some((tag: unknown) => typeof tag !== "string")) {
+        throw ApiError.validationError("tags must be an array of tag names");
       }
+      updates.tags = body.tags;
     }
+    if (updates.type !== undefined && updates.type !== "LONG" && updates.type !== "SHORT") {
+      throw ApiError.validationError("type must be LONG or SHORT");
+    }
+    if (typeof updates.slug === "string") updates.slug = updates.slug.trim();
+    if (typeof updates.subSlug === "string") updates.subSlug = updates.subSlug.trim();
 
-    const tagsPayload = tags !== undefined ? await buildPostTagsPayload(tags, { reset: true }) : undefined;
+    const existing = await getFirestoreAdminPost(getAdminFirestore(), id);
+    if (!existing) throw ApiError.notFound("Post");
+    const post = await updateFirestorePost(getAdminFirestore(), id, updates as Parameters<typeof updateFirestorePost>[2]);
+    if (!post) throw ApiError.notFound("Post");
 
-    const before = await readDetailCacheSnapshot();
-    const post = await prisma.post.update({
-      where: { id },
-      data: {
-        ...(title !== undefined && { title }),
-        ...(slug !== undefined && { slug: normalizedSlug }),
-        ...(subSlug !== undefined && { subSlug: normalizedSubSlug || null }),
-        ...(excerpt !== undefined && { excerpt }),
-        ...(content !== undefined && { content }),
-        ...(tagsPayload !== undefined && { tags: tagsPayload }),
-        ...(type !== undefined && { type }),
-        ...(published !== undefined && { published }),
-        ...(thumbnail !== undefined && { thumbnail }),
-        ...(seriesId !== undefined && { seriesId }),
-        ...(linkedinUrl !== undefined && { linkedinUrl: linkedinUrl || null }),
-        ...(threadsUrl !== undefined && { threadsUrl: threadsUrl || null }),
-        ...(linkedinContent !== undefined && { linkedinContent: linkedinContent || null }),
-        ...(threadsContent !== undefined && { threadsContent }),
-      },
-    });
-    revalidatePath("/");
-    revalidatePath("/posts");
-    revalidatePath("/short-posts");
-    revalidatePath("/tags");
-    await invalidateDetailChanges(
-      before,
-      [id],
-      [],
-      [existingPost?.slug, existingPost?.subSlug, post.slug, post.subSlug]
-    );
-    revalidatePath("/sitemap.xml");
-    revalidatePath("/feed.xml");
-    revalidatePostListCaches();
-    await syncFirestorePostsFromPrisma([post.id]);
-
+    revalidatePostPages();
+    invalidateDetailChanges([existing.slug, existing.subSlug, post.slug, post.subSlug]);
     return NextResponse.json(post);
   } catch (error) {
-    if (error && typeof error === "object" && "code" in error) {
-      if (error.code === "P2002") {
-        const target = getUniqueConstraintTarget(error);
-        const model = getUniqueConstraintModel(error);
-        const targetFields = target.split(/[^a-z0-9]+/).filter(Boolean);
-        const isPostUrlTarget = targetFields.some((field) => field === "slug" || field === "subslug");
-        if (isPostUrlTarget && model !== "tag") {
-          return ApiError.duplicateEntry("post URL", { field: "url" }).toResponse();
-        }
-        if (model === "tag" || target.includes("tag")) {
-          return ApiError.duplicateEntry("tag", { field: "tag" }).toResponse();
-        }
-        return ApiError.duplicateEntry("entry", { field: "unknown" }).toResponse();
-      }
-      if (error.code === "P2025") {
-        return ApiError.notFound("Post").toResponse();
-      }
+    if (error instanceof Error && error.message.includes("already in use")) {
+      return ApiError.duplicateEntry("post URL", { field: "url" }).toResponse();
     }
     return handleApiError(error, "Failed to update post");
   }

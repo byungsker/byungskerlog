@@ -8,6 +8,9 @@ const mockPrisma = vi.hoisted(() => ({
   post: { findMany: vi.fn() },
   $queryRaw: vi.fn(),
 }));
+const mockGetAdminFirestore = vi.hoisted(() => vi.fn());
+const mockGetFirestorePublicPostsBySlugs = vi.hoisted(() => vi.fn());
+const mockGetDistinctPostViewCounts = vi.hoisted(() => vi.fn());
 
 interface RenderedPopularPost {
   title: string;
@@ -23,6 +26,9 @@ const popularPostsMock = vi.hoisted(() =>
 );
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
+vi.mock("@/lib/firebase/admin", () => ({ getAdminFirestore: mockGetAdminFirestore }));
+vi.mock("@/lib/firebase/firestore-content", () => ({ getFirestorePublicPostsBySlugs: mockGetFirestorePublicPostsBySlugs }));
+vi.mock("@/lib/analytics/post-view-stats", () => ({ getDistinctPostViewCounts: mockGetDistinctPostViewCounts }));
 const cacheRegistration = vi.hoisted(() => vi.fn((callback: () => unknown) => callback));
 vi.mock("next/cache", () => ({ unstable_cache: cacheRegistration }));
 vi.mock("@/components/post/PopularPosts", () => ({ PopularPosts: popularPostsMock }));
@@ -31,6 +37,9 @@ describe("PopularPostsLoader", () => {
   beforeEach(() => {
     mockPrisma.post.findMany.mockReset();
     mockPrisma.$queryRaw.mockReset();
+    mockGetAdminFirestore.mockReset().mockReturnValue({});
+    mockGetFirestorePublicPostsBySlugs.mockReset();
+    mockGetDistinctPostViewCounts.mockReset();
     popularPostsMock.mockClear();
   });
 
@@ -55,7 +64,7 @@ describe("PopularPostsLoader", () => {
   });
 
   it("고정한 네 글을 실제 조회수 내림차순으로 정렬하고 동률은 기존 순서를 유지한다", async () => {
-    mockPrisma.post.findMany.mockResolvedValue([
+    mockGetFirestorePublicPostsBySlugs.mockResolvedValue([
       {
         slug: "teoconf2024-스피커-후기-bloj8ivk",
         id: "post-42",
@@ -69,10 +78,10 @@ describe("PopularPostsLoader", () => {
         id: "post-100",
       },
     ]);
-    mockPrisma.$queryRaw.mockResolvedValue([
-      { postId: "post-42", count: BigInt(42) },
-      { postId: "post-42b", count: BigInt(42) },
-      { postId: "post-100", count: BigInt(100) },
+    mockGetDistinctPostViewCounts.mockResolvedValue([
+      { postId: "post-42", count: 42 },
+      { postId: "post-42b", count: 42 },
+      { postId: "post-100", count: 100 },
     ]);
 
     render(await PopularPostsLoader());

@@ -59,11 +59,11 @@ describe("POST /api/posts-by-slug/[slug]/views", () => {
       remaining: 59,
       resetTime: Date.now() + 60000,
     });
+    mockGetAdminFirestore.mockReturnValue({});
   });
 
   it("조회 기록에 성공해도 콘텐츠 목록 캐시를 무효화하지 않는다", async () => {
-    mockPrisma.post.findUnique.mockResolvedValue({ id: "post-1" });
-    mockPrisma.postView.create.mockResolvedValue({ id: "view-1" });
+    mockGetFirestorePublishedPostIdBySlug.mockResolvedValue("post-1");
 
     const response = await POST(
       new NextRequest("http://localhost:3000/api/posts-by-slug/popular-post/views", { method: "POST" }),
@@ -71,23 +71,23 @@ describe("POST /api/posts-by-slug/[slug]/views", () => {
     );
 
     expect(response.status).toBe(201);
-    expect(mockPrisma.postView.create).toHaveBeenCalledWith({
-      data: {
+    expect(mockRecordFirestorePostView).toHaveBeenCalledWith(
+      {},
+      expect.objectContaining({
         postId: "post-1",
         visitorId: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i),
         ipAddress: "unknown",
         userAgent: "unknown",
-      },
-    });
+      })
+    );
     expect(mockRevalidatePostListCaches).not.toHaveBeenCalled();
-    const storedVisitorId = mockPrisma.postView.create.mock.calls[0][0].data.visitorId;
+    const storedVisitorId = mockRecordFirestorePostView.mock.calls[0][1].visitorId;
     expect(response.headers.get("set-cookie")).toContain(`${VISITOR_ID_COOKIE}=${storedVisitorId}`);
   });
 
   it("기존 visitorId 쿠키를 조회 기록에 저장해 반복 사용자를 dedupe할 수 있게 한다", async () => {
     const visitorId = "11111111-1111-4111-8111-111111111111";
-    mockPrisma.post.findUnique.mockResolvedValue({ id: "post-1" });
-    mockPrisma.postView.create.mockResolvedValue({ id: "view-1" });
+    mockGetFirestorePublishedPostIdBySlug.mockResolvedValue("post-1");
 
     const response = await POST(
       new NextRequest("http://localhost:3000/api/posts-by-slug/popular-post/views", {
@@ -98,19 +98,17 @@ describe("POST /api/posts-by-slug/[slug]/views", () => {
     );
 
     expect(response.status).toBe(201);
-    expect(mockPrisma.postView.create).toHaveBeenCalledWith({
-      data: {
-        postId: "post-1",
-        visitorId,
-        ipAddress: "unknown",
-        userAgent: "unknown",
-      },
+    expect(mockRecordFirestorePostView).toHaveBeenCalledWith({}, {
+      postId: "post-1",
+      visitorId,
+      ipAddress: "unknown",
+      userAgent: "unknown",
     });
   });
 
   it("조회 기록 저장에 실패해도 콘텐츠 목록 캐시를 무효화하지 않는다", async () => {
-    mockPrisma.post.findUnique.mockResolvedValue({ id: "post-1" });
-    mockPrisma.postView.create.mockRejectedValue(new Error("Database unavailable"));
+    mockGetFirestorePublishedPostIdBySlug.mockResolvedValue("post-1");
+    mockRecordFirestorePostView.mockRejectedValue(new Error("Firestore unavailable"));
 
     const response = await POST(
       new NextRequest("http://localhost:3000/api/posts-by-slug/popular-post/views", { method: "POST" }),
@@ -122,8 +120,7 @@ describe("POST /api/posts-by-slug/[slug]/views", () => {
   });
 
   it("반복 조회를 저장하되 콘텐츠 목록을 다시 계산시키지 않는다", async () => {
-    mockPrisma.post.findUnique.mockResolvedValue({ id: "post-1" });
-    mockPrisma.postView.create.mockResolvedValue({ id: "view-1" });
+    mockGetFirestorePublishedPostIdBySlug.mockResolvedValue("post-1");
 
     for (let index = 0; index < 5; index++) {
       const response = await POST(
@@ -132,7 +129,7 @@ describe("POST /api/posts-by-slug/[slug]/views", () => {
       );
       expect(response.status).toBe(201);
     }
-    expect(mockPrisma.postView.create).toHaveBeenCalledTimes(5);
+    expect(mockRecordFirestorePostView).toHaveBeenCalledTimes(5);
     expect(mockRevalidatePostListCaches).not.toHaveBeenCalled();
   });
 
@@ -156,7 +153,7 @@ describe("POST /api/posts-by-slug/[slug]/views", () => {
     expect(response.status).toBe(429);
     expect(data.code).toBe("RATE_LIMIT_EXCEEDED");
     expect(response.headers.get("Retry-After")).toBeTruthy();
-    expect(mockPrisma.post.findUnique).not.toHaveBeenCalled();
+    expect(mockGetFirestorePublishedPostIdBySlug).not.toHaveBeenCalled();
   });
 
   it("Firestore가 활성화되면 게시글 ID와 조회 기록을 Firestore에서 처리한다", async () => {

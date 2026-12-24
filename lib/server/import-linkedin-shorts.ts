@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { config } from "dotenv";
 import { normalizeLinkedInShortImport } from "@/lib/linkedin-short-import";
-import { assertDevelopmentDatabaseUrl, resolveLinkedInImportEnv } from "@/lib/server/linkedin-import-environment";
+import { assertFirebaseImportProject, resolveLinkedInImportEnv } from "@/lib/server/linkedin-import-environment";
 import { importLinkedInShorts } from "@/lib/server/linkedin-short-persistence";
 
 const envFile = resolveLinkedInImportEnv();
@@ -12,7 +12,7 @@ if (envResult.error) {
   throw new Error(`Unable to load ${envFile}: ${envResult.error.message}`);
 }
 
-assertDevelopmentDatabaseUrl();
+assertFirebaseImportProject();
 
 const inputPath = process.argv[2];
 
@@ -27,14 +27,8 @@ async function main() {
   }
 
   const records = normalizeLinkedInShortImport(rawRecords);
-  const { prisma } = await import("@/lib/prisma");
-
-  try {
-    const summary = await importLinkedInShorts(records, prisma);
-    console.log(JSON.stringify({ ...summary, skipped: rawRecords.length - summary.imported }, null, 2));
-  } finally {
-    await prisma.$disconnect();
-  }
+  const summary = await importLinkedInShorts(records);
+  console.log(JSON.stringify({ ...summary, skipped: rawRecords.length - summary.imported }, null, 2));
 }
 
 main().catch((error) => {

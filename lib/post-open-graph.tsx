@@ -1,25 +1,13 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
-import { prisma } from "@/lib/prisma";
-import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getAdminFirestore } from "@/lib/firebase/admin";
 import { getFirestorePostOpenGraphData } from "@/lib/firebase/firestore-content";
 import { POST_OG_SIZE } from "@/lib/post-open-graph-url";
 
 export async function getPostOpenGraphImage(slug: string, type: "LONG" | "SHORT") {
   const decodedSlug = decodeURIComponent(slug);
-  const post = await (
-    isFirestoreContentBackendEnabled()
-      ? getFirestorePostOpenGraphData(getAdminFirestore(), decodedSlug, type)
-      : prisma.post.findFirst({
-          where: {
-            published: true,
-            type,
-            OR: [{ slug: decodedSlug }, { subSlug: decodedSlug }],
-          },
-          select: { title: true, thumbnail: true },
-        })
-  ).catch(() => null);
+  const post = await getFirestorePostOpenGraphData(getAdminFirestore(), decodedSlug, type).catch(() => null);
 
   if (!post?.thumbnail) {
     // Existing share URLs still return PNG bytes, without an extra fetch or image render.

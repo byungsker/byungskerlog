@@ -1,30 +1,14 @@
 import { unstable_cache } from "next/cache";
-import { prisma } from "@/lib/prisma";
 import { createCalendarDate, HISTORICAL_POPULAR_POSTS } from "@/lib/home-popular-posts";
-import { getPublicPostSlugFilter } from "@/lib/public-post-policy";
 import { getDistinctPostViewCounts } from "@/lib/analytics/post-view-stats";
-import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getAdminFirestore } from "@/lib/firebase/admin";
 import { getFirestorePublicPostsBySlugs } from "@/lib/firebase/firestore-content";
 import { PopularPosts } from "./PopularPosts";
 
 const getPopularPosts = unstable_cache(
   async () => {
     const slugs = HISTORICAL_POPULAR_POSTS.map((post) => post.slug);
-    const posts = isFirestoreContentBackendEnabled()
-      ? await getFirestorePublicPostsBySlugs(getAdminFirestore(), slugs)
-      : await prisma.post.findMany({
-          where: {
-            published: true,
-            type: "LONG",
-            slug: { in: slugs, ...getPublicPostSlugFilter() },
-          },
-          select: {
-            id: true,
-            slug: true,
-            title: true,
-            createdAt: true,
-          },
-        });
+    const posts = await getFirestorePublicPostsBySlugs(getAdminFirestore(), slugs);
 
     const viewCounts = await getDistinctPostViewCounts(posts.map((post) => post.id));
     const viewCountByPostId = new Map(viewCounts.map((view) => [view.postId, view.count]));

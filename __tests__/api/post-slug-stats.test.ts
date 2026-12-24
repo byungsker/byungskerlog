@@ -30,20 +30,18 @@ describe("GET /api/posts-by-slug/[slug]/stats", () => {
     mockIsFirestoreContentBackendEnabled.mockReset().mockReturnValue(false);
     mockGetFirestorePublishedPostIdBySlug.mockReset();
     mockGetDistinctPostViewWindowStats.mockReset();
+    mockGetAdminFirestore.mockReturnValue({});
   });
 
   it("공개되지 않은 글의 통계 조회를 차단한다", async () => {
-    mockPrisma.post.findFirst.mockResolvedValue(null);
+    mockGetFirestorePublishedPostIdBySlug.mockResolvedValue(null);
 
     const response = await GET(new NextRequest("http://localhost/api/posts-by-slug/draft-post/stats"), {
       params: Promise.resolve({ slug: "draft-post" }),
     });
 
     expect(response.status).toBe(404);
-    expect(mockPrisma.post.findFirst).toHaveBeenCalledWith({
-      where: { slug: "draft-post", published: true },
-      select: { id: true },
-    });
+    expect(mockGetFirestorePublishedPostIdBySlug).toHaveBeenCalledWith({}, "draft-post");
     expect(mockGetDistinctPostViewWindowStats).not.toHaveBeenCalled();
   });
 
