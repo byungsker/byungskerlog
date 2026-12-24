@@ -50,6 +50,36 @@ export type FirestoreSeriesDetail = Omit<FirestoreSeriesSummary, "_count"> & {
   posts: FirestoreSeriesPublicPost[];
 };
 
+export interface FirestoreSitemapPost {
+  slug: string;
+  content: string;
+  updatedAt: Date;
+  type: "LONG" | "SHORT";
+  seriesId: string | null;
+  tagIds: string[];
+}
+
+export interface FirestoreSitemapSeries {
+  id: string;
+  slug: string;
+  updatedAt: Date;
+}
+
+export interface FirestoreSitemapTag {
+  id: string;
+  name: string;
+  updatedAt: Date;
+}
+
+export interface FirestoreFeedPost {
+  slug: string;
+  title: string;
+  excerpt: string | null;
+  createdAt: Date;
+  type: "LONG" | "SHORT";
+  tags: string[];
+}
+
 export interface FirestoreSeriesPost {
   slug: string;
   title: string;
@@ -243,6 +273,103 @@ export async function getFirestoreSeriesBySlug(db: Firestore, slug: string): Pro
   const series = toFirestoreSeries(document);
   const posts = await getFirestoreSeriesPostDocuments(db, document.id);
   return { ...series, posts: posts.map(toFirestoreSeriesPost) };
+}
+
+export async function getFirestoreSitemapData(db: Firestore): Promise<{
+  posts: FirestoreSitemapPost[];
+  series: FirestoreSitemapSeries[];
+  tags: FirestoreSitemapTag[];
+}> {
+  const [postSnapshot, seriesSnapshot, tagSnapshot] = await Promise.all([
+    db
+      .collection("posts")
+      .where("published", "==", true)
+      .select("slug", "content", "updatedAt", "type", "seriesId", "tagIds")
+      .get(),
+    db.collection("series").select("slug", "updatedAt").get(),
+    db.collection("tags").select("name", "updatedAt").get(),
+  ]);
+
+  const posts = postSnapshot.docs
+    .filter((document) => isPublicPostSlug(String(document.get("slug"))))
+    .map((document) => {
+      const source = document.data();
+      if (typeof source.slug !== "string" || typeof source.content !== "string") {
+        throw new Error("Firestore Post has invalid sitemap fields.");
+      }
+      if (source.type !== "LONG" && source.type !== "SHORT") {
+        throw new Error("Firestore Post has an invalid type field.");
+      }
+
+      return {
+        slug: source.slug,
+        content: source.content,
+        updatedAt: toDate(source.updatedAt, "updatedAt"),
+        type: source.type,
+        seriesId: typeof source.seriesId === "string" ? source.seriesId : null,
+        tagIds: Array.isArray(source.tagIds)
+          ? source.tagIds.filter((tagId): tagId is string => typeof tagId === "string")
+          : [],
+      };
+    });
+
+  const series = seriesSnapshot.docs.map((document) => {
+    const source = document.data();
+    if (typeof source.slug !== "string") throw new Error("Firestore Series has an invalid slug field.");
+    return { id: document.id, slug: source.slug, updatedAt: toDate(source.updatedAt, "updatedAt") };
+  });
+
+  const tags = tagSnapshot.docs.map((document) => {
+    const source = document.data();
+    if (typeof source.name !== "string") throw new Error("Firestore Tag has an invalid name field.");
+    return { id: document.id, name: source.name, updatedAt: toDate(source.updatedAt, "updatedAt") };
+  });
+
+  return { posts, series, tags };
+}
+
+export async function getFirestoreFeedPosts(db: Firestore, limit = 20): Promise<FirestoreFeedPost[]> {
+  const documents: QueryDocumentSnapshot<DocumentData>[] = [];
+  let pageLimit = limit;
+  let query = db.collection("posts").where("published", "==", true).orderBy("createdAt", "desc").limit(pageLimit);
+
+  while (documents.length < limit) {
+    const snapshot = await query.get();
+    for (const document of snapshot.docs) {
+      if (isPublicPostSlug(String(document.get("slug")))) documents.push(document);
+      if (documents.length === limit) break;
+    }
+
+    if (snapshot.docs.length < pageLimit || documents.length === limit) break;
+    pageLimit = limit - documents.length;
+    query = query.startAfter(snapshot.docs[snapshot.docs.length - 1]).limit(pageLimit);
+  }
+
+  return Promise.all(
+    documents.map(async (document) => {
+      const source = document.data();
+      if (typeof source.slug !== "string" || typeof source.title !== "string") {
+        throw new Error("Firestore Post has invalid feed fields.");
+      }
+      if (source.type !== "LONG" && source.type !== "SHORT") {
+        throw new Error("Firestore Post has an invalid type field.");
+      }
+
+      const tagIds = Array.isArray(source.tagIds)
+        ? source.tagIds.filter((tagId): tagId is string => typeof tagId === "string")
+        : [];
+      const tags = await getTagNames(db, tagIds);
+
+      return {
+        slug: source.slug,
+        title: source.title,
+        excerpt: typeof source.excerpt === "string" ? source.excerpt : null,
+        createdAt: toDate(source.createdAt, "createdAt"),
+        type: source.type,
+        tags: tags.map((tag) => tag.name),
+      };
+    })
+  );
 }
 
 export async function getFirestorePostBySlug(

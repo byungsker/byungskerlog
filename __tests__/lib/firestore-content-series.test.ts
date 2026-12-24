@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { Timestamp, type DocumentData, type Firestore, type QueryDocumentSnapshot } from "firebase-admin/firestore";
-import { getFirestorePublicSeriesList, getFirestoreSeriesBySlug } from "@/lib/firebase/firestore-content";
+import {
+  getFirestoreFeedPosts,
+  getFirestorePublicSeriesList,
+  getFirestoreSeriesBySlug,
+  getFirestoreSitemapData,
+} from "@/lib/firebase/firestore-content";
 
 type StoredDocument = { id: string; data: DocumentData };
 
@@ -17,6 +22,8 @@ function makeFirestore(documents: Record<string, StoredDocument[]>): Firestore {
     collection(collectionName: string) {
       const filters: Array<{ field: string; value: unknown }> = [];
       let orderBy: { field: string; direction: "asc" | "desc" } | undefined;
+      let cursorId: string | undefined;
+      let limit = Number.POSITIVE_INFINITY;
 
       const query = {
         where(field: string, _operator: string, value: unknown) {
@@ -30,7 +37,12 @@ function makeFirestore(documents: Record<string, StoredDocument[]>): Firestore {
         select() {
           return query;
         },
-        limit() {
+        limit(nextLimit: number) {
+          limit = nextLimit;
+          return query;
+        },
+        startAfter(document: { id: string }) {
+          cursorId = document.id;
           return query;
         },
         async get() {
@@ -45,11 +57,27 @@ function makeFirestore(documents: Record<string, StoredDocument[]>): Firestore {
               return direction === "asc" ? leftValue - rightValue : rightValue - leftValue;
             });
           }
-          return { docs: matches.map(makeSnapshotDocument) };
+          if (cursorId) {
+            const cursorIndex = matches.findIndex((document) => document.id === cursorId);
+            if (cursorIndex >= 0) matches = matches.slice(cursorIndex + 1);
+          }
+          return { docs: matches.slice(0, limit).map(makeSnapshotDocument) };
         },
       };
 
       return query;
+    },
+    doc(path: string) {
+      const [collectionName, id] = path.split("/");
+      const document = (documents[collectionName] ?? []).find((candidate) => candidate.id === id);
+      return {
+        async get() {
+          return {
+            exists: Boolean(document),
+            data: () => document?.data,
+          };
+        },
+      };
     },
   } as unknown as Firestore;
 }
@@ -77,6 +105,7 @@ function makePost(
       type: "LONG",
       thumbnail: null,
       createdAt,
+      updatedAt,
       ...data,
     },
   };
@@ -140,5 +169,58 @@ describe("Firestore series public reads", () => {
     const result = await getFirestoreSeriesBySlug(makeFirestore({ series: [series], posts }), "missing-series");
 
     expect(result).toBeNull();
+  });
+
+  it("sitemap data includes published public posts and their relationships", async () => {
+    const db = makeFirestore({
+      posts,
+      series: [series],
+      tags: [{ id: "tag-1", data: { name: "Firebase", updatedAt } }],
+    });
+
+    const result = await getFirestoreSitemapData(db);
+
+    expect(result.posts.map((post) => post.slug).sort()).toEqual(["other-post", "react-basics"]);
+    expect(result.posts[0]).toMatchObject({ seriesId: "series-1", tagIds: [] });
+    expect(result.series).toEqual([{ id: "series-1", slug: "react-series", updatedAt: updatedAt.toDate() }]);
+    expect(result.tags).toEqual([{ id: "tag-1", name: "Firebase", updatedAt: updatedAt.toDate() }]);
+  });
+
+  it("RSS reads enough pages to return 20 public posts after suppressed slugs", async () => {
+    const orderedPosts = [
+      makePost("suppressed-post", {
+        slug: "웹앱에서-스플래시-스크린-만들기",
+        seriesId: "series-1",
+        published: true,
+        createdAt: Timestamp.fromDate(new Date("2024-02-01T00:00:00.000Z")),
+      }),
+      ...Array.from({ length: 19 }, (_, index) =>
+        makePost(`public-${index + 1}`, {
+          slug: `public-${index + 1}`,
+          seriesId: "series-1",
+          published: true,
+          createdAt: Timestamp.fromDate(new Date(`2024-01-${String(21 - index).padStart(2, "0")}T00:00:00.000Z`)),
+        })
+      ),
+      makePost("suppressed-post-after-page", {
+        slug: "웹앱에서-스플래시-스크린-만들기",
+        seriesId: "series-1",
+        published: true,
+        createdAt: Timestamp.fromDate(new Date("2024-01-02T12:00:00.000Z")),
+      }),
+      makePost("public-20", {
+        slug: "public-20",
+        seriesId: "series-1",
+        published: true,
+        createdAt: Timestamp.fromDate(new Date("2024-01-02T00:00:00.000Z")),
+      }),
+    ];
+
+    const result = await getFirestoreFeedPosts(makeFirestore({ posts: orderedPosts }));
+
+    expect(result).toHaveLength(20);
+    expect(result.map((post) => post.slug)).not.toContain("웹앱에서-스플래시-스크린-만들기");
+    expect(result.map((post) => post.slug)).toContain("public-20");
+    expect(result[0].slug).toBe("public-1");
   });
 });
