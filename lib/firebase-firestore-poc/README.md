@@ -2,6 +2,14 @@
 
 > **이관 기록:** 아래 내용은 Neon에서 Firestore로 전환할 때 수행한 POC 단계와 당시 dual-write 설정을 기록합니다. 현재 앱 runtime과 App Hosting build는 Firestore를 사용하며, 이 문서의 당시 backend 기본값 설명은 현행 설정이 아닙니다.
 
+## 현재 staging 상태 (2026-12-24)
+
+- Firestore Standard `asia-east1`에는 snapshot 검증으로 확인한 6,621개 문서가 있습니다. 11개 Prisma model의 source/target digest와 tag 관계가 일치했습니다.
+- Vercel Blob에서 Firebase Storage로 이미지 71개를 복사했고, Firestore의 55개 문서 URL을 갱신했습니다. 기존 Vercel Blob URL은 0개이며 Firebase URL 71개가 HTTP 200을 반환했습니다.
+- Firebase App Hosting staging rollout은 [081034f](https://github.com/byungsker/byungskerlog/commit/081034fb1dd60d991a41b98bd3a07f9a4d27553c)에서 성공했습니다. live runtime environment에는 `DATABASE_URL`과 `DATABASE_URL_UNPOOLED`가 없습니다.
+- 게시물 페이지와 Firestore-backed public APIs는 staging에서 HTTP 200을 반환했습니다. 게시물 응답은 `s-maxage=3600`을 제공했고 반복 요청에서 `Age`가 증가했습니다.
+- 이 staging 검증은 운영 도메인 cutover가 아닙니다. 기존 Vercel production은 `main` 병합과 최종 cutover 전까지 그대로 운영됩니다.
+
 이 PoC는 Prisma/Neon 데이터를 Firestore Emulator에서 검증하고, 승인된 Firebase staging project로 Production snapshot을 한 번 복사할 수 있다. Emulator 검증에서는 각 model의 문서 수와 전체 field digest를 비교한 뒤 관계 조회, 기본값, unique slug, view distinct 집계, reading session upsert, cascade delete를 확인한다.
 
 Emulator 검증 경로는 실제 Firebase Firestore에 쓰지 않는다. 기본 source는 `.env.local`의 개발 Neon endpoint다. 운영 Neon을 Emulator에서 검증할 때는 `FIRESTORE_POC_SOURCE=production`과 운영 `DATABASE_URL`을 프로세스 환경으로 명시해야 한다. 두 모드 모두 허용된 Neon endpoint만 읽고, 연결 값은 로그나 파일에 출력하지 않는다.
@@ -23,7 +31,7 @@ npx tsx lib/firebase-firestore-poc/migrate-production-to-firestore.ts
 
 전체 이관을 반복해야 하면 Firestore 문서를 임의로 덮어쓰지 말고 먼저 대상 database 상태를 조사한다. 이 스크립트는 기존 문서와 병합하거나 삭제하지 않는다.
 
-이 스크립트를 Firebase project `byungskerlog-sql-connect-poc`의 `asia-east1` 기본 database에서 실행해 Production snapshot을 실제 Firestore로 복사하고 전체 digest를 대조했다. App Hosting backend는 별도 rollout 준비 단계이며, 현재 남아 있는 Prisma API와 목록 조회를 위해 `apphosting.yaml`은 개발 Neon용 Secret Manager secret `byungskerlog-staging-neon-dev`를 참조한다. App Hosting에는 Production Neon credential을 사용하지 않는다.
+이 스크립트를 Firebase project `byungskerlog-sql-connect-poc`의 `asia-east1` 기본 database에서 실행해 Production snapshot을 실제 Firestore로 복사하고 전체 digest를 대조했다. App Hosting rollout과 DB runtime 이관이 끝난 현재 `apphosting.yaml`에는 Neon secret이 없다. Prisma는 로컬 migration 도구의 devDependency로만 남아 있다.
 
 ## 실행
 
@@ -57,11 +65,11 @@ npx --yes firebase-tools@15.39.0 \
 
 ## 분석 API Emulator 연결
 
-`FIRESTORE_ANALYTICS_BACKEND=firestore`일 때 view 기록, 기간별 distinct visitor 조회, reading session upsert와 통계가 Firestore Admin SDK를 사용한다. `FIRESTORE_CONTENT_BACKEND=firestore`일 때 공개 post detail, relation, navigation, Open Graph 조회가 Firestore Admin SDK를 사용한다. `FIRESTORE_CONTENT_SYNC_ENABLED=true`일 때 Post API와 Series API가 Prisma/Neon write 뒤에 Post, Series, Tag 문서와 `uniqueKeys`를 Firestore에 동기화한다. 두 backend flag의 기본값은 `prisma`이고 동기화 기본값은 `false`다.
+초기 PoC에서는 `FIRESTORE_ANALYTICS_BACKEND`와 `FIRESTORE_CONTENT_BACKEND`로 Firestore read 경로를 선택하고, `FIRESTORE_CONTENT_SYNC_ENABLED=true`로 Prisma/Neon write 뒤의 Firestore dual-write를 시험했다. 현재 backend helper 기본값은 Firestore이며 앱 runtime은 Firestore만 사용한다.
 
-공개 detail 페이지의 `revalidate = 3600`과 on-demand `revalidatePath` 설정은 유지한다. 이 단계도 앱 전체 DB 전환은 아니며, Post write와 다른 기능은 아직 Prisma/Neon을 사용한다. 두 backend flag는 Vercel에 설정하지 않았다.
+공개 detail 페이지의 `revalidate = 3600`과 on-demand `revalidatePath` 설정은 유지한다. 이 문서 아래의 두 문단은 초기 dual-write 설계 기록이며, 현재 데이터 write는 Firestore에만 저장한다.
 
-Post, Series, Tag write 동기화는 `FIRESTORE_CONTENT_SYNC_ENABLED=true`로 명시적으로 켠 경우에만 동작한다. Firestore를 공개 read backend로 설정할 때 동기화 flag도 켜져 있지 않으면 runtime 설정 오류가 발생한다. sync write가 실패하면 SQL write는 이미 반영됐을 수 있으므로, 해당 변경을 다시 sync하거나 전체 snapshot으로 복구해야 한다. 이 방식은 현재 단계의 이중 쓰기이며, Firestore를 유일한 write 원본으로 바꾸는 cutover를 뜻하지 않는다.
+초기 dual-write에서는 SQL write 뒤 Firestore sync가 실패할 수 있어 별도 복구가 필요했다. 이 dual-write path는 현재 앱 runtime에 사용되지 않는다.
 
 Emulator를 실행하는 별도 terminal에서 아래 환경변수를 지정해 Next.js를 실행한다.
 
@@ -87,12 +95,12 @@ npx --yes firebase-tools@15.39.0 \
   'npx tsx lib/firebase-firestore-poc/verify-migration.ts && npx tsx lib/firebase-firestore-poc/verify-analytics-runtime.ts && npx tsx lib/firebase-firestore-poc/verify-public-content-runtime.ts'
 ```
 
-운영 Firestore 연결에는 `FIREBASE_PROJECT_ID`와 Firebase Admin service account 환경변수(`FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`) 또는 Application Default Credentials가 필요하다. live Firestore에 대한 Admin SDK 접근, rules 배포, index 배포는 완료했다. App Hosting rollout과 앱의 전체 DB cutover는 별도 단계다.
+운영 Firestore 연결에는 `FIREBASE_PROJECT_ID`와 Application Default Credentials가 필요하다. live Firestore에 대한 Admin SDK 접근, rules 배포, index 배포, App Hosting staging rollout을 확인했다. Production 도메인 cutover는 별도 승인 전까지 하지 않는다.
 
 ## 검증 경계
 
 - 성공하면 11개 Prisma model의 source/target 전체 field digest가 일치하고, 두 implicit many-to-many relation은 `tagIds` 배열로 보존된다. Preview DB에 남아 있을 수 있는 기존 `Comment`와 `CommentReaction` table은 존재 여부와 row count를 확인하며, row가 있으면 검증을 실패시킨다.
-- Emulator 결과는 server-side transaction을 검증했고, composite index는 Firebase project에 배포했다. App Hosting의 실제 ISR 동작은 backend rollout 후 검증해야 한다.
+- Emulator 결과는 server-side transaction을 검증했고, composite index는 Firebase project에 배포했다. Firebase App Hosting staging의 public pages와 Firestore-backed APIs도 rollout 후 HTTP 200으로 확인했다.
 - Firestore document size, production workload read 수, billing usage는 Emulator로 확정할 수 없다. 현재 workload에서 운영 비용을 확정하려면 production 데이터의 크기 분석과 실제 쿼리 수 계측이 별도로 필요하다.
 
 ## 운영 데이터 snapshot 결과

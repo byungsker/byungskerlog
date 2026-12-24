@@ -10,7 +10,7 @@ Next.js 16 App Router로 만든 개인 블로그입니다. 앱의 인증, 게시
 - 관리자 인증: Firebase Authentication Google 로그인과 서버 세션 쿠키
 - 이미지: Firebase Storage
 
-현재 Firebase App Hosting backend는 마이그레이션 검증용 staging입니다. 운영 도메인 전환과 `main` 병합은 아직 진행하지 않았습니다.
+현재 Firebase App Hosting backend는 [마이그레이션 검증용 staging](https://byungskerlog-staging--byungskerlog-sql-connect-poc.asia-east1.hosted.app)입니다. 운영 도메인 전환과 `main` 병합은 아직 진행하지 않았습니다.
 
 ## 로컬 개발
 
