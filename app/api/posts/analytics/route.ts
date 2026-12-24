@@ -4,6 +4,8 @@ import { getAuthUser, isAuthorizedAdmin } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api/errors";
 import { parseAnalyticsDateRange, type AnalyticsDateRange } from "@/lib/analytics/date-range";
 import { getDistinctPostViewCounts } from "@/lib/analytics/post-view-stats";
+import { getAdminFirestore, isFirestoreAnalyticsEnabled } from "@/lib/firebase/admin";
+import { getFirestoreReadingStatsByPost } from "@/lib/firebase/firestore-analytics";
 
 type StatType = "category" | "views" | "count" | "reading";
 type PostType = "LONG" | "SHORT";
@@ -82,11 +84,7 @@ export async function GET(request: NextRequest) {
   }
 }
 
-async function getCategoryStats(where: {
-  published: true;
-  type?: PostType;
-  createdAt: AnalyticsDateRange;
-}) {
+async function getCategoryStats(where: { published: true; type?: PostType; createdAt: AnalyticsDateRange }) {
   const posts = await prisma.post.findMany({
     where,
     select: {
@@ -109,10 +107,13 @@ async function getCategoryStats(where: {
     .slice(0, 15);
 }
 
-async function getViewsStats(where: {
-  published: true;
-  type?: PostType;
-}, dateRange: AnalyticsDateRange) {
+async function getViewsStats(
+  where: {
+    published: true;
+    type?: PostType;
+  },
+  dateRange: AnalyticsDateRange
+) {
   const posts = await prisma.post.findMany({
     where,
     select: { id: true, title: true, slug: true },
@@ -139,11 +140,7 @@ async function getViewsStats(where: {
     .slice(0, 10);
 }
 
-async function getCountStats(where: {
-  published: true;
-  type?: PostType;
-  createdAt: AnalyticsDateRange;
-}) {
+async function getCountStats(where: { published: true; type?: PostType; createdAt: AnalyticsDateRange }) {
   const posts = await prisma.post.findMany({
     where,
     select: { createdAt: true },
@@ -161,10 +158,13 @@ async function getCountStats(where: {
     .sort((a, b) => a.date.localeCompare(b.date));
 }
 
-async function getReadingStats(where: {
-  published: true;
-  type?: PostType;
-}, dateRange: AnalyticsDateRange) {
+async function getReadingStats(
+  where: {
+    published: true;
+    type?: PostType;
+  },
+  dateRange: AnalyticsDateRange
+) {
   if (where.type === "SHORT") {
     return [];
   }
@@ -182,28 +182,36 @@ async function getReadingStats(where: {
     return [];
   }
 
-  const sessions = await prisma.readingSession.groupBy({
-    by: ["postId"],
-    where: { postId: { in: postIds }, createdAt: dateRange },
-    _count: { id: true },
-    _avg: { maxScrollDepth: true },
-  });
+  let sessionMap: Map<string, { total: number; avgDepth: number }>;
+  let completedMap: Map<string, number>;
+  if (isFirestoreAnalyticsEnabled()) {
+    const stats = await getFirestoreReadingStatsByPost(getAdminFirestore(), postIds, dateRange);
+    sessionMap = new Map(
+      [...stats].map(([postId, value]) => [postId, { total: value.sessions, avgDepth: value.averageDepth }])
+    );
+    completedMap = new Map([...stats].map(([postId, value]) => [postId, value.completed]));
+  } else {
+    const [sessions, completedCounts] = await Promise.all([
+      prisma.readingSession.groupBy({
+        by: ["postId"],
+        where: { postId: { in: postIds }, createdAt: dateRange },
+        _count: { id: true },
+        _avg: { maxScrollDepth: true },
+      }),
+      prisma.readingSession.groupBy({
+        by: ["postId"],
+        where: {
+          postId: { in: postIds },
+          completed: true,
+          createdAt: dateRange,
+        },
+        _count: { id: true },
+      }),
+    ]);
 
-  const completedCounts = await prisma.readingSession.groupBy({
-    by: ["postId"],
-    where: {
-      postId: { in: postIds },
-      completed: true,
-      createdAt: dateRange,
-    },
-    _count: { id: true },
-  });
-
-  const sessionMap = new Map<string, { total: number; avgDepth: number }>(
-    sessions.map((s) => [s.postId, { total: s._count.id, avgDepth: s._avg.maxScrollDepth || 0 }])
-  );
-
-  const completedMap = new Map<string, number>(completedCounts.map((c) => [c.postId, c._count.id]));
+    sessionMap = new Map(sessions.map((s) => [s.postId, { total: s._count.id, avgDepth: s._avg.maxScrollDepth || 0 }]));
+    completedMap = new Map(completedCounts.map((c) => [c.postId, c._count.id]));
+  }
 
   return posts
     .map((post) => {

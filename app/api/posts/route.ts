@@ -9,6 +9,8 @@ import { getUtcDateOnly, parseAnalyticsDateRange } from "@/lib/analytics/date-ra
 import { getDistinctPostViewStats } from "@/lib/analytics/post-view-stats";
 import { getPublicPostSlugFilter } from "@/lib/public-post-policy";
 import { buildPostTagsPayload } from "@/lib/server/post-tags";
+import { getAdminFirestore, isFirestoreAnalyticsEnabled } from "@/lib/firebase/admin";
+import { getFirestoreReadingStatsByPost } from "@/lib/firebase/firestore-analytics";
 
 async function generateUniqueSlug(baseSlug: string): Promise<string> {
   let slug = baseSlug;
@@ -309,31 +311,45 @@ export async function GET(request: NextRequest) {
 
     try {
       if (longPostIds.length > 0) {
-        const [sessionStats, completedStats] = await Promise.all([
-          prisma.readingSession.groupBy({
-            by: ["postId"],
-            where: { postId: { in: longPostIds } },
-            _count: { _all: true },
-            _avg: { maxScrollDepth: true },
-          }),
-          prisma.readingSession.groupBy({
-            by: ["postId"],
-            where: { postId: { in: longPostIds }, completed: true },
-            _count: { _all: true },
-          }),
-        ]);
+        if (isFirestoreAnalyticsEnabled()) {
+          const stats = await getFirestoreReadingStatsByPost(getAdminFirestore(), longPostIds);
+          readingStats = Object.fromEntries(
+            [...stats].map(([postId, value]) => [
+              postId,
+              {
+                sessions: value.sessions,
+                totalDepth: value.averageDepth * value.sessions,
+                completed: value.completed,
+              },
+            ])
+          );
+        } else {
+          const [sessionStats, completedStats] = await Promise.all([
+            prisma.readingSession.groupBy({
+              by: ["postId"],
+              where: { postId: { in: longPostIds } },
+              _count: { _all: true },
+              _avg: { maxScrollDepth: true },
+            }),
+            prisma.readingSession.groupBy({
+              by: ["postId"],
+              where: { postId: { in: longPostIds }, completed: true },
+              _count: { _all: true },
+            }),
+          ]);
 
-        const completedByPost = new Map(completedStats.map((row) => [row.postId, row._count._all]));
-        readingStats = Object.fromEntries(
-          sessionStats.map((row) => [
-            row.postId,
-            {
-              sessions: row._count._all,
-              totalDepth: (row._avg.maxScrollDepth ?? 0) * row._count._all,
-              completed: completedByPost.get(row.postId) ?? 0,
-            },
-          ])
-        );
+          const completedByPost = new Map(completedStats.map((row) => [row.postId, row._count._all]));
+          readingStats = Object.fromEntries(
+            sessionStats.map((row) => [
+              row.postId,
+              {
+                sessions: row._count._all,
+                totalDepth: (row._avg.maxScrollDepth ?? 0) * row._count._all,
+                completed: completedByPost.get(row.postId) ?? 0,
+              },
+            ])
+          );
+        }
       }
     } catch (readingError) {
       console.error("Error fetching reading sessions:", readingError);

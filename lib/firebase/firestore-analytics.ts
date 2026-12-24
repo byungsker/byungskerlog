@@ -1,0 +1,335 @@
+import { createHash, randomUUID } from "node:crypto";
+import {
+  Timestamp,
+  type DocumentData,
+  type Firestore,
+  type Query,
+  type QueryDocumentSnapshot,
+} from "firebase-admin/firestore";
+
+export interface FirestoreDateRange {
+  gte: Date;
+  lt: Date;
+}
+
+export interface FirestoreReadingStats {
+  sessions: number;
+  completed: number;
+  averageDepth: number;
+}
+
+interface PostViewSource {
+  postId: string;
+  visitorId: string | null;
+  ipAddress: string | null;
+  viewedAt: Date | Timestamp;
+}
+
+interface VisitorRollup {
+  id: string;
+  postId?: string;
+  uniqueVisitorId?: string;
+  lastViewedAt: Date;
+  postLastViewedAt?: Record<string, Date>;
+}
+
+function hash(value: string): string {
+  return createHash("sha256").update(value).digest("hex").slice(0, 40);
+}
+
+function resolveVisitorIdentity(
+  visitorId: string | null | undefined,
+  ipAddress: string | null | undefined
+): string | null {
+  if (visitorId) return visitorId;
+  const normalizedIp = ipAddress?.trim() ?? "";
+  return normalizedIp && normalizedIp !== "unknown" ? normalizedIp : null;
+}
+
+function toDate(value: Date | Timestamp): Date {
+  return value instanceof Date ? value : value.toDate();
+}
+
+function laterDate(previous: Date | undefined, next: Date): Date {
+  return previous && previous.getTime() > next.getTime() ? previous : next;
+}
+
+export function buildVisitorRollups(rows: PostViewSource[]): {
+  postViewVisitors: VisitorRollup[];
+  uniqueVisitors: VisitorRollup[];
+} {
+  const perPost = new Map<string, VisitorRollup>();
+  const global = new Map<string, VisitorRollup>();
+
+  for (const row of rows) {
+    const identity = resolveVisitorIdentity(row.visitorId, row.ipAddress);
+    if (!identity) continue;
+
+    const viewedAt = toDate(row.viewedAt);
+    const postVisitorId = hash(`${row.postId}\0${identity}`);
+    const postVisitor = perPost.get(postVisitorId);
+    const visitorId = hash(identity);
+    perPost.set(postVisitorId, {
+      id: postVisitorId,
+      postId: row.postId,
+      uniqueVisitorId: visitorId,
+      lastViewedAt: laterDate(postVisitor?.lastViewedAt, viewedAt),
+    });
+
+    const visitor = global.get(visitorId);
+    const postLastViewedAt = { ...(visitor?.postLastViewedAt ?? {}) };
+    postLastViewedAt[row.postId] = laterDate(postLastViewedAt[row.postId], viewedAt);
+    global.set(visitorId, {
+      id: visitorId,
+      lastViewedAt: Object.values(postLastViewedAt).reduce(laterDate),
+      postLastViewedAt,
+    });
+  }
+
+  return { postViewVisitors: [...perPost.values()], uniqueVisitors: [...global.values()] };
+}
+
+async function aggregateCount(query: Query<DocumentData>): Promise<number> {
+  const snapshot = await query.count().get();
+  return snapshot.data().count;
+}
+
+function applyDateRange(query: Query<DocumentData>, dateRange?: FirestoreDateRange): Query<DocumentData> {
+  if (!dateRange) return query;
+  return query.where("lastViewedAt", ">=", dateRange.gte).where("lastViewedAt", "<", dateRange.lt);
+}
+
+function applySince(query: Query<DocumentData>, since: Date): Query<DocumentData> {
+  return query.where("lastViewedAt", ">=", since);
+}
+
+async function mapInBatches<T, R>(items: T[], batchSize: number, mapper: (item: T) => Promise<R>): Promise<R[]> {
+  const results: R[] = [];
+  for (let offset = 0; offset < items.length; offset += batchSize) {
+    const batch = items.slice(offset, offset + batchSize);
+    results.push(...(await Promise.all(batch.map(mapper))));
+  }
+  return results;
+}
+
+export async function recordFirestorePostView(
+  db: Firestore,
+  input: {
+    id?: string;
+    postId: string;
+    visitorId?: string | null;
+    ipAddress?: string | null;
+    userAgent?: string | null;
+    viewedAt?: Date;
+  }
+): Promise<void> {
+  const eventRef = input.id ? db.doc(`postViews/${input.id}`) : db.collection("postViews").doc();
+  const viewedAt = input.viewedAt ?? new Date();
+  const identity = resolveVisitorIdentity(input.visitorId, input.ipAddress);
+  const uniqueVisitorId = identity ? hash(identity) : null;
+  const postVisitorRef = identity ? db.doc(`postViewVisitors/${hash(`${input.postId}\0${identity}`)}`) : null;
+  const uniqueVisitorRef = uniqueVisitorId ? db.doc(`uniqueVisitors/${uniqueVisitorId}`) : null;
+
+  await db.runTransaction(async (transaction) => {
+    const [postVisitorSnapshot, uniqueVisitorSnapshot] = await Promise.all([
+      postVisitorRef ? transaction.get(postVisitorRef) : Promise.resolve(null),
+      uniqueVisitorRef ? transaction.get(uniqueVisitorRef) : Promise.resolve(null),
+    ]);
+
+    transaction.create(eventRef, {
+      id: eventRef.id,
+      postId: input.postId,
+      viewedAt,
+      visitorId: input.visitorId ?? null,
+      ipAddress: input.ipAddress ?? null,
+      userAgent: input.userAgent ?? null,
+    });
+
+    if (postVisitorRef && uniqueVisitorRef && uniqueVisitorId) {
+      const postLastViewedAt = postVisitorSnapshot?.get("lastViewedAt") as Timestamp | undefined;
+      const storedByPost =
+        (uniqueVisitorSnapshot?.get("postLastViewedAt") as Record<string, Timestamp> | undefined) ?? {};
+      const nextTimestamp = Timestamp.fromDate(viewedAt);
+      const postTimestamp =
+        postLastViewedAt && postLastViewedAt.toMillis() > nextTimestamp.toMillis() ? postLastViewedAt : nextTimestamp;
+      const previousPostTimestamp = storedByPost[input.postId];
+      const currentPostTimestamp =
+        previousPostTimestamp && previousPostTimestamp.toMillis() > nextTimestamp.toMillis()
+          ? previousPostTimestamp
+          : nextTimestamp;
+      const nextByPost = { ...storedByPost, [input.postId]: currentPostTimestamp };
+      const globalTimestamp = Object.values(nextByPost).reduce(
+        (latest, candidate) => {
+          if (!latest) return candidate;
+          return latest.toMillis() >= candidate.toMillis() ? latest : candidate;
+        },
+        undefined as Timestamp | undefined
+      );
+
+      transaction.set(postVisitorRef, {
+        postId: input.postId,
+        uniqueVisitorId,
+        lastViewedAt: postTimestamp,
+      });
+      transaction.set(uniqueVisitorRef, { lastViewedAt: globalTimestamp, postLastViewedAt: nextByPost });
+    }
+  });
+}
+
+export async function getFirestoreDistinctPostViewers(
+  db: Firestore,
+  postId: string,
+  dateRange?: FirestoreDateRange
+): Promise<number> {
+  const query = applyDateRange(db.collection("postViewVisitors").where("postId", "==", postId), dateRange);
+  return aggregateCount(query);
+}
+
+export async function getFirestoreDistinctPostViewCounts(
+  db: Firestore,
+  postIds: string[],
+  dateRange?: FirestoreDateRange
+): Promise<Array<{ postId: string; count: number }>> {
+  return mapInBatches(postIds, 20, async (postId) => ({
+    postId,
+    count: await getFirestoreDistinctPostViewers(db, postId, dateRange),
+  }));
+}
+
+export async function getFirestoreDistinctPostViewStats(
+  db: Firestore,
+  postIds: string[],
+  dailyRange: FirestoreDateRange
+): Promise<Array<{ postId: string; totalViews: number; dailyViews: number }>> {
+  return mapInBatches(postIds, 10, async (postId) => {
+    const postVisitors = db.collection("postViewVisitors").where("postId", "==", postId);
+    const [totalViews, dailyViews] = await Promise.all([
+      aggregateCount(postVisitors),
+      aggregateCount(applyDateRange(postVisitors, dailyRange)),
+    ]);
+    return { postId, totalViews, dailyViews };
+  });
+}
+
+export async function getFirestoreDistinctPostViewWindowStats(
+  db: Firestore,
+  postId: string,
+  since: { daily: Date; weekly: Date; monthly: Date }
+): Promise<{ totalViews: number; dailyViews: number; weeklyViews: number; monthlyViews: number }> {
+  const postVisitors = db.collection("postViewVisitors").where("postId", "==", postId);
+  const [totalViews, dailyViews, weeklyViews, monthlyViews] = await Promise.all([
+    aggregateCount(postVisitors),
+    aggregateCount(applySince(postVisitors, since.daily)),
+    aggregateCount(applySince(postVisitors, since.weekly)),
+    aggregateCount(applySince(postVisitors, since.monthly)),
+  ]);
+  return { totalViews, dailyViews, weeklyViews, monthlyViews };
+}
+
+export async function getFirestoreDistinctVisitorCounts(
+  db: Firestore,
+  dateRange?: FirestoreDateRange
+): Promise<number> {
+  return aggregateCount(applyDateRange(db.collection("uniqueVisitors"), dateRange));
+}
+
+export async function upsertFirestoreReadingSession(
+  db: Firestore,
+  input: {
+    id?: string;
+    postId: string;
+    sessionId: string;
+    maxScrollDepth: number;
+    readingTime: number;
+    completed: boolean;
+    createdAt?: Date;
+    updatedAt?: Date;
+  }
+): Promise<void> {
+  const documentId = hash(`${input.postId}\0${input.sessionId}`);
+  const ref = db.doc(`readingSessions/${documentId}`);
+  const now = new Date();
+
+  await db.runTransaction(async (transaction) => {
+    const existing = await transaction.get(ref);
+    const currentDepth = existing.exists ? Number(existing.get("maxScrollDepth") ?? 0) : 0;
+    const currentReadingTime = existing.exists ? Number(existing.get("readingTime") ?? 0) : 0;
+    transaction.set(ref, {
+      id: existing.exists ? existing.get("id") : (input.id ?? randomUUID()),
+      postId: input.postId,
+      sessionId: input.sessionId,
+      maxScrollDepth: Math.max(currentDepth, input.maxScrollDepth),
+      readingTime: currentReadingTime + input.readingTime,
+      completed: (existing.exists && existing.get("completed") === true) || input.completed,
+      createdAt: existing.exists ? existing.get("createdAt") : (input.createdAt ?? now),
+      updatedAt: input.updatedAt ?? now,
+    });
+  });
+}
+
+export async function getFirestoreReadingStatsByPost(
+  db: Firestore,
+  postIds: string[],
+  dateRange?: FirestoreDateRange
+): Promise<Map<string, FirestoreReadingStats>> {
+  const stats = new Map<string, FirestoreReadingStats>();
+  for (let offset = 0; offset < postIds.length; offset += 30) {
+    let query = db.collection("readingSessions").where("postId", "in", postIds.slice(offset, offset + 30));
+    if (dateRange) query = query.where("createdAt", ">=", dateRange.gte).where("createdAt", "<", dateRange.lt);
+
+    const snapshot = await query.get();
+    for (const document of snapshot.docs) {
+      const session = document.data();
+      const current = stats.get(session.postId) ?? { sessions: 0, completed: 0, averageDepth: 0 };
+      current.sessions += 1;
+      current.completed += session.completed ? 1 : 0;
+      current.averageDepth += Number(session.maxScrollDepth ?? 0);
+      stats.set(session.postId, current);
+    }
+  }
+  for (const value of stats.values()) {
+    value.averageDepth = value.sessions ? value.averageDepth / value.sessions : 0;
+  }
+  return stats;
+}
+
+async function deleteDocuments(db: Firestore, documents: QueryDocumentSnapshot[]): Promise<void> {
+  for (let offset = 0; offset < documents.length; offset += 400) {
+    const batch = db.batch();
+    for (const document of documents.slice(offset, offset + 400)) batch.delete(document.ref);
+    await batch.commit();
+  }
+}
+
+export async function deleteFirestorePostAnalytics(db: Firestore, postId: string): Promise<void> {
+  const [views, sessions, visitors] = await Promise.all([
+    db.collection("postViews").where("postId", "==", postId).get(),
+    db.collection("readingSessions").where("postId", "==", postId).get(),
+    db.collection("postViewVisitors").where("postId", "==", postId).get(),
+  ]);
+
+  await deleteDocuments(db, views.docs);
+  await deleteDocuments(db, sessions.docs);
+
+  for (const visitor of visitors.docs) {
+    const uniqueVisitorId = visitor.get("uniqueVisitorId");
+    if (typeof uniqueVisitorId !== "string") continue;
+    const uniqueVisitorRef = db.doc(`uniqueVisitors/${uniqueVisitorId}`);
+    await db.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(uniqueVisitorRef);
+      if (!snapshot.exists) return;
+      const storedByPost = (snapshot.get("postLastViewedAt") ?? {}) as Record<string, Timestamp>;
+      const remaining = Object.fromEntries(Object.entries(storedByPost).filter(([id]) => id !== postId));
+      if (Object.keys(remaining).length === 0) {
+        transaction.delete(uniqueVisitorRef);
+        return;
+      }
+      const lastViewedAt = Object.values(remaining).reduce((latest, candidate) =>
+        latest.toMillis() >= candidate.toMillis() ? latest : candidate
+      );
+      transaction.set(uniqueVisitorRef, { lastViewedAt, postLastViewedAt: remaining });
+    });
+  }
+
+  await deleteDocuments(db, visitors.docs);
+}

@@ -1,0 +1,51 @@
+import { applicationDefault, cert, getApps, initializeApp, type App } from "firebase-admin/app";
+import { getFirestore, type Firestore } from "firebase-admin/firestore";
+
+const APP_NAME = "byungskerlog-firestore";
+
+let firestore: Firestore | undefined;
+
+function getFirebaseProjectId(): string {
+  const projectId = process.env.FIREBASE_PROJECT_ID ?? process.env.GCLOUD_PROJECT;
+  if (projectId) return projectId;
+  if (process.env.FIRESTORE_EMULATOR_HOST) return "demo-byungskerlog-firestore";
+  throw new Error("FIREBASE_PROJECT_ID must be set before using Firestore.");
+}
+
+function getOrCreateAdminApp(): App {
+  const existing = getApps().find((app) => app.name === APP_NAME);
+  if (existing) return existing;
+
+  const projectId = getFirebaseProjectId();
+  const clientEmail = process.env.FIREBASE_CLIENT_EMAIL;
+  const privateKey = process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, "\n");
+
+  if (clientEmail && privateKey) {
+    return initializeApp(
+      {
+        credential: cert({ projectId, clientEmail, privateKey }),
+        projectId,
+      },
+      APP_NAME
+    );
+  }
+
+  if (process.env.FIRESTORE_EMULATOR_HOST) {
+    return initializeApp({ projectId }, APP_NAME);
+  }
+
+  return initializeApp({ credential: applicationDefault(), projectId }, APP_NAME);
+}
+
+export function isFirestoreAnalyticsEnabled(): boolean {
+  const backend = process.env.FIRESTORE_ANALYTICS_BACKEND ?? "prisma";
+  if (backend !== "prisma" && backend !== "firestore") {
+    throw new Error("FIRESTORE_ANALYTICS_BACKEND must be prisma or firestore.");
+  }
+  return backend === "firestore";
+}
+
+export function getAdminFirestore(): Firestore {
+  if (!firestore) firestore = getFirestore(getOrCreateAdminApp());
+  return firestore;
+}

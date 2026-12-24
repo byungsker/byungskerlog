@@ -19,6 +19,7 @@ import {
   recordPostView,
   upsertReadingSession,
 } from "./firestore-store";
+import { getFirestoreDistinctVisitorCounts } from "../firebase/firestore-analytics";
 
 const PROJECT_ID = "demo-byungskerlog-firestore";
 const SOURCE_DEVELOPMENT_ENDPOINT = "ep-wandering-tree-a11ymokd";
@@ -42,18 +43,26 @@ function loadLocalEnvironment(): void {
   }
 }
 
-function assertSafeSourceAndTarget(): void {
+function assertSafeSourceAndTarget(): "development" | "production" {
   const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) throw new Error(".env.local must provide DATABASE_URL for the read-only source snapshot.");
+  if (!connectionString) throw new Error("DATABASE_URL must be provided for the read-only source snapshot.");
   const sourceHost = new URL(connectionString).hostname;
-  if (sourceHost.includes(SOURCE_PRODUCTION_ENDPOINT) || !sourceHost.includes(SOURCE_DEVELOPMENT_ENDPOINT)) {
-    throw new Error("The source must be the approved Neon development endpoint; production export is blocked.");
+  const source = process.env.FIRESTORE_POC_SOURCE ?? "development";
+  if (source === "development" && !sourceHost.includes(SOURCE_DEVELOPMENT_ENDPOINT)) {
+    throw new Error("The source must be the approved Neon development endpoint.");
+  }
+  if (source === "production" && !sourceHost.includes(SOURCE_PRODUCTION_ENDPOINT)) {
+    throw new Error("The source must be the approved Neon production endpoint.");
+  }
+  if (source !== "development" && source !== "production") {
+    throw new Error("FIRESTORE_POC_SOURCE must be development or production.");
   }
 
   const emulatorHost = process.env.FIRESTORE_EMULATOR_HOST;
   if (!emulatorHost || !/^(127\.0\.0\.1|localhost):\d+$/.test(emulatorHost)) {
     throw new Error("Firestore Emulator is required. Live Firestore access is blocked by this script.");
   }
+  return source;
 }
 
 async function readRootCollection(db: ReturnType<typeof getFirestore>, name: string): Promise<unknown[]> {
@@ -99,7 +108,8 @@ async function verifyLegacyPreviewTables(prisma: PrismaClient): Promise<Record<s
 
 async function verifyRoundTrip(
   db: ReturnType<typeof getFirestore>,
-  sourceDigests: Record<string, string>
+  sourceDigests: Record<string, string>,
+  derivedDigests: Record<string, string>
 ): Promise<Record<string, number>> {
   const collectionNames = [
     "posts",
@@ -119,6 +129,12 @@ async function verifyRoundTrip(
   );
   const references = await readNestedReferences(db);
   counts.aiKnowledgeReferences = references.length;
+  const [postViewVisitors, uniqueVisitors] = await Promise.all([
+    readRootCollection(db, "postViewVisitors"),
+    readRootCollection(db, "uniqueVisitors"),
+  ]);
+  counts.postViewVisitors = postViewVisitors.length;
+  counts.uniqueVisitors = uniqueVisitors.length;
 
   for (const [index, name] of collectionNames.entries()) {
     assert.equal(digestFirestoreRecords(collections[index]), sourceDigests[name], `${name} source/target data match`);
@@ -128,6 +144,12 @@ async function verifyRoundTrip(
     sourceDigests.aiKnowledgeReferences,
     "aiKnowledgeReferences source/target data match"
   );
+  assert.equal(
+    digestFirestoreRecords(postViewVisitors),
+    derivedDigests.postViewVisitors,
+    "postViewVisitors digest match"
+  );
+  assert.equal(digestFirestoreRecords(uniqueVisitors), derivedDigests.uniqueVisitors, "uniqueVisitors digest match");
 
   const [postDocs, draftDocs, seriesDocs, bookDocs, tagDocs] = await Promise.all([
     db.collection("posts").get(),
@@ -235,11 +257,17 @@ async function verifyFirestoreOperations(db: ReturnType<typeof getFirestore>): P
   assert.equal((await listPublishedPostsByTag(db, tagId)).length, 1, "tag 기반 published post 조회");
 
   const viewRange = { gte: new Date(now.getTime() - 60_000), lt: new Date(now.getTime() + 60_000) };
+  const previousVisitorCount = await getFirestoreDistinctVisitorCounts(db);
   await recordPostView(db, { id: `view-a-${suffix}`, postId, visitorId: "visitor-a", ipAddress: "203.0.113.10" });
   await recordPostView(db, { id: `view-b-${suffix}`, postId, visitorId: "visitor-a", ipAddress: "203.0.113.11" });
   await recordPostView(db, { id: `view-c-${suffix}`, postId, visitorId: "", ipAddress: " 203.0.113.12 " });
   await recordPostView(db, { id: `view-d-${suffix}`, postId, visitorId: null, ipAddress: "unknown" });
   assert.equal(await countDistinctPostViewers(db, postId, viewRange), 2, "visitorId 우선 및 유효 IP distinct 집계");
+  assert.equal(
+    await getFirestoreDistinctVisitorCounts(db),
+    previousVisitorCount + 2,
+    "global distinct visitor aggregate"
+  );
 
   const sessionId = `session-${suffix}`;
   const sourceSessionId = `reading-session-${suffix}`;
@@ -249,6 +277,8 @@ async function verifyFirestoreOperations(db: ReturnType<typeof getFirestore>): P
   assert.equal(defaultSession.get("maxScrollDepth"), 0, "maxScrollDepth 기본값은 0");
   assert.equal(defaultSession.get("readingTime"), 0, "readingTime 기본값은 0");
   assert.equal(defaultSession.get("completed"), false, "completed 기본값은 false");
+  const originalCreatedAt = defaultSession.get("createdAt") as Timestamp;
+  const firstUpdatedAt = defaultSession.get("updatedAt") as Timestamp;
   await upsertReadingSession(db, {
     id: `ignored-new-id-${suffix}`,
     postId,
@@ -257,9 +287,24 @@ async function verifyFirestoreOperations(db: ReturnType<typeof getFirestore>): P
     readingTime: 142,
     completed: true,
   });
+  await new Promise((resolvePromise) => setTimeout(resolvePromise, 5));
+  await upsertReadingSession(db, {
+    id: `ignored-second-new-id-${suffix}`,
+    postId,
+    sessionId,
+    maxScrollDepth: 60,
+    readingTime: 58,
+    completed: false,
+  });
   const stats = await getReadingStatsByPost(db, [postId], viewRange);
   assert.deepEqual(stats.get(postId), { sessions: 1, completed: 1, averageDepth: 86 });
-  assert.equal((await sessionRef.get()).get("id"), sourceSessionId, "upsert preserves the original session ID");
+  const updatedSession = await sessionRef.get();
+  assert.equal(updatedSession.get("id"), sourceSessionId, "upsert preserves the original session ID");
+  assert.equal(updatedSession.get("readingTime"), 200, "reading time adds up across updates");
+  assert.equal(updatedSession.get("maxScrollDepth"), 86, "maximum scroll depth never decreases");
+  assert.equal(updatedSession.get("completed"), true, "completed remains true after later updates");
+  assert.equal(updatedSession.get("createdAt").toMillis(), originalCreatedAt.toMillis(), "createdAt is preserved");
+  assert.ok(updatedSession.get("updatedAt").toMillis() > firstUpdatedAt.toMillis());
 
   const found = await getPostBySlug(db, slug);
   assert.equal(found?.id, postId, "unique slug key resolves the post");
@@ -277,6 +322,16 @@ async function verifyFirestoreOperations(db: ReturnType<typeof getFirestore>): P
     0,
     "Prisma cascade removes sessions"
   );
+  assert.equal(
+    (await db.collection("postViewVisitors").where("postId", "==", postId).get()).size,
+    0,
+    "Post delete removes per-post visitor rollups"
+  );
+  assert.equal(
+    await getFirestoreDistinctVisitorCounts(db),
+    previousVisitorCount,
+    "Post delete removes global-only visitors"
+  );
 
   return {
     relationships: "passed",
@@ -293,7 +348,7 @@ async function verifyFirestoreOperations(db: ReturnType<typeof getFirestore>): P
 
 async function verifyFirestoreMigration(): Promise<void> {
   loadLocalEnvironment();
-  assertSafeSourceAndTarget();
+  const source = assertSafeSourceAndTarget();
   if (getApps().length === 0) initializeApp({ projectId: PROJECT_ID });
 
   const db = getFirestore();
@@ -302,12 +357,12 @@ async function verifyFirestoreMigration(): Promise<void> {
     await prisma.$connect();
     const legacyPreviewTables = await verifyLegacyPreviewTables(prisma);
     const migration = await migratePrismaSnapshotToFirestore(prisma, db);
-    const roundTripCounts = await verifyRoundTrip(db, migration.sourceDigests);
+    const roundTripCounts = await verifyRoundTrip(db, migration.sourceDigests, migration.derivedDigests);
     const operationChecks = await verifyFirestoreOperations(db);
     console.log(
       JSON.stringify({
         result: "passed",
-        source: "Neon development database (read only)",
+        source: `Neon ${source} database (read only)`,
         target: "Firestore Emulator only",
         emptyLegacyPreviewTables: legacyPreviewTables,
         migratedModelCounts: migration.counts,

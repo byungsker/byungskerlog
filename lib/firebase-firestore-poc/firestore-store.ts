@@ -1,7 +1,15 @@
 import { createHash } from "node:crypto";
 import type { PrismaClient } from "@prisma/client";
-import type { DocumentData, Firestore, QueryDocumentSnapshot } from "firebase-admin/firestore";
+import type { DocumentData, Firestore } from "firebase-admin/firestore";
 import { Timestamp } from "firebase-admin/firestore";
+import {
+  buildVisitorRollups,
+  deleteFirestorePostAnalytics,
+  getFirestoreDistinctPostViewers,
+  getFirestoreReadingStatsByPost,
+  recordFirestorePostView,
+  upsertFirestoreReadingSession,
+} from "@/lib/firebase/firestore-analytics";
 
 const WRITE_BATCH_SIZE = 400;
 
@@ -32,11 +40,14 @@ export interface MigrationCounts {
   uniqueKeys: number;
   postTagLinks: number;
   draftTagLinks: number;
+  postViewVisitors: number;
+  uniqueVisitors: number;
 }
 
 export interface MigrationResult {
   counts: MigrationCounts;
   sourceDigests: Record<string, string>;
+  derivedDigests: Record<string, string>;
 }
 
 function uniqueKeyId(namespace: string, value: string): string {
@@ -159,6 +170,7 @@ export async function migratePrismaSnapshotToFirestore(prisma: PrismaClient, db:
     ...draft,
     tagIds: draftTags.map((tag) => tag.id).sort(),
   }));
+  const visitorRollups = buildVisitorRollups(postViews);
   const uniqueKeys = collectUniqueKeys({ posts: postsWithTags, series, books, pages, tags });
   assertUniqueKeys(uniqueKeys);
 
@@ -177,6 +189,8 @@ export async function migratePrismaSnapshotToFirestore(prisma: PrismaClient, db:
     ...tags.map((row) => ({ path: `tags/${row.id}`, data: row })),
     ...presets.map((row) => ({ path: `aiKnowledgePresets/${row.id}`, data: row })),
     ...references.map((row) => ({ path: `aiKnowledgePresets/${row.presetId}/references/${row.id}`, data: row })),
+    ...visitorRollups.postViewVisitors.map(({ id, ...data }) => ({ path: `postViewVisitors/${id}`, data })),
+    ...visitorRollups.uniqueVisitors.map(({ id, ...data }) => ({ path: `uniqueVisitors/${id}`, data })),
     ...uniqueKeys.map(uniqueKeyEntry),
   ];
 
@@ -198,6 +212,8 @@ export async function migratePrismaSnapshotToFirestore(prisma: PrismaClient, db:
       uniqueKeys: uniqueKeys.length,
       postTagLinks: posts.reduce((count, post) => count + post.tagIds.length, 0),
       draftTagLinks: drafts.reduce((count, draft) => count + draft.tagIds.length, 0),
+      postViewVisitors: visitorRollups.postViewVisitors.length,
+      uniqueVisitors: visitorRollups.uniqueVisitors.length,
     },
     sourceDigests: {
       posts: digestRecords(posts),
@@ -211,6 +227,18 @@ export async function migratePrismaSnapshotToFirestore(prisma: PrismaClient, db:
       tags: digestRecords(tags),
       aiKnowledgePresets: digestRecords(presets),
       aiKnowledgeReferences: digestRecords(references),
+    },
+    derivedDigests: {
+      postViewVisitors: digestRecords(
+        visitorRollups.postViewVisitors.map((row) =>
+          Object.fromEntries(Object.entries(row).filter(([key]) => key !== "id"))
+        )
+      ),
+      uniqueVisitors: digestRecords(
+        visitorRollups.uniqueVisitors.map((row) =>
+          Object.fromEntries(Object.entries(row).filter(([key]) => key !== "id"))
+        )
+      ),
     },
   };
 }
@@ -320,14 +348,7 @@ export async function recordPostView(
     viewedAt?: Date;
   }
 ): Promise<void> {
-  await db.doc(`postViews/${input.id}`).create({
-    id: input.id,
-    postId: input.postId,
-    viewedAt: input.viewedAt ?? Timestamp.now(),
-    visitorId: input.visitorId ?? null,
-    ipAddress: input.ipAddress ?? null,
-    userAgent: input.userAgent ?? null,
-  });
+  await recordFirestorePostView(db, input);
 }
 
 export async function countDistinctPostViewers(
@@ -335,20 +356,7 @@ export async function countDistinctPostViewers(
   postId: string,
   dateRange?: { gte: Date; lt: Date }
 ): Promise<number> {
-  let query = db.collection("postViews").where("postId", "==", postId);
-  if (dateRange) {
-    query = query.where("viewedAt", ">=", dateRange.gte).where("viewedAt", "<", dateRange.lt);
-  }
-  const snapshot = await query.select("visitorId", "ipAddress").get();
-  const identities = new Set<string>();
-  for (const document of snapshot.docs) {
-    const data = document.data();
-    const visitorId = typeof data.visitorId === "string" ? data.visitorId : "";
-    const ipAddress = typeof data.ipAddress === "string" ? data.ipAddress.trim() : "";
-    const identity = visitorId !== "" ? visitorId : ipAddress && ipAddress !== "unknown" ? ipAddress : "";
-    if (identity) identities.add(identity);
-  }
-  return identities.size;
+  return getFirestoreDistinctPostViewers(db, postId, dateRange);
 }
 
 export interface ReadingSessionInput {
@@ -363,23 +371,11 @@ export interface ReadingSessionInput {
 }
 
 export async function upsertReadingSession(db: Firestore, input: ReadingSessionInput): Promise<void> {
-  const ref = db.doc(`readingSessions/${readingSessionDocumentId(input.postId, input.sessionId)}`);
-  const now = Timestamp.now();
-  await db.runTransaction(async (transaction) => {
-    const existing = await transaction.get(ref);
-    transaction.set(
-      ref,
-      {
-        ...input,
-        id: existing.exists ? existing.get("id") : input.id,
-        maxScrollDepth: input.maxScrollDepth ?? (existing.exists ? existing.get("maxScrollDepth") : 0),
-        readingTime: input.readingTime ?? (existing.exists ? existing.get("readingTime") : 0),
-        completed: input.completed ?? (existing.exists ? existing.get("completed") : false),
-        createdAt: existing.exists ? existing.get("createdAt") : (input.createdAt ?? now),
-        updatedAt: input.updatedAt ?? now,
-      },
-      { merge: false }
-    );
+  await upsertFirestoreReadingSession(db, {
+    ...input,
+    maxScrollDepth: input.maxScrollDepth ?? 0,
+    readingTime: input.readingTime ?? 0,
+    completed: input.completed ?? false,
   });
 }
 
@@ -394,37 +390,7 @@ export async function getReadingStatsByPost(
   postIds: string[],
   dateRange?: { gte: Date; lt: Date }
 ): Promise<Map<string, ReadingStats>> {
-  const stats = new Map<string, ReadingStats>();
-  for (let offset = 0; offset < postIds.length; offset += 30) {
-    let query = db.collection("readingSessions").where("postId", "in", postIds.slice(offset, offset + 30));
-    if (dateRange) {
-      query = query.where("createdAt", ">=", dateRange.gte).where("createdAt", "<", dateRange.lt);
-    }
-    const snapshot = await query.get();
-    for (const document of snapshot.docs) {
-      const session = document.data();
-      const current = stats.get(session.postId) ?? { sessions: 0, completed: 0, averageDepth: 0 };
-      current.sessions += 1;
-      current.completed += session.completed ? 1 : 0;
-      current.averageDepth += Number(session.maxScrollDepth ?? 0);
-      stats.set(session.postId, current);
-    }
-  }
-  for (const value of stats.values()) {
-    value.averageDepth = value.sessions ? value.averageDepth / value.sessions : 0;
-  }
-  return stats;
-}
-
-async function deleteQueryDocuments(db: Firestore, documents: QueryDocumentSnapshot[]): Promise<number> {
-  for (let offset = 0; offset < documents.length; offset += WRITE_BATCH_SIZE) {
-    const batch = db.batch();
-    for (const document of documents.slice(offset, offset + WRITE_BATCH_SIZE)) {
-      batch.delete(document.ref);
-    }
-    await batch.commit();
-  }
-  return documents.length;
+  return getFirestoreReadingStatsByPost(db, postIds, dateRange);
 }
 
 export async function deletePostWithPrismaCascade(db: Firestore, postId: string): Promise<void> {
@@ -432,12 +398,7 @@ export async function deletePostWithPrismaCascade(db: Firestore, postId: string)
   const postSnapshot = await postRef.get();
   if (!postSnapshot.exists) return;
   const post = postSnapshot.data();
-  const [views, sessions] = await Promise.all([
-    db.collection("postViews").where("postId", "==", postId).get(),
-    db.collection("readingSessions").where("postId", "==", postId).get(),
-  ]);
-  await deleteQueryDocuments(db, views.docs);
-  await deleteQueryDocuments(db, sessions.docs);
+  await deleteFirestorePostAnalytics(db, postId);
   const batch = db.batch();
   batch.delete(postRef);
   if (typeof post?.slug === "string") {

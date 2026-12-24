@@ -36,6 +36,14 @@
       ]
     },
     {
+      "collectionGroup": "postViewVisitors",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "postId", "order": "ASCENDING" },
+        { "fieldPath": "lastViewedAt", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "readingSessions",
       "queryScope": "COLLECTION",
       "fields": [

@@ -6,6 +6,8 @@ import { revalidatePath } from "next/cache";
 import { getAuthUser, isAuthorizedAdmin } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api/errors";
 import { buildPostTagsPayload } from "@/lib/server/post-tags";
+import { getAdminFirestore, isFirestoreAnalyticsEnabled } from "@/lib/firebase/admin";
+import { deleteFirestorePostAnalytics } from "@/lib/firebase/firestore-analytics";
 
 function getUniqueConstraintTarget(error: object): string {
   if (!("meta" in error) || !error.meta || typeof error.meta !== "object" || !("target" in error.meta)) {
@@ -49,6 +51,14 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     await prisma.post.delete({
       where: { id },
     });
+
+    try {
+      if (isFirestoreAnalyticsEnabled()) {
+        await deleteFirestorePostAnalytics(getAdminFirestore(), id);
+      }
+    } catch (analyticsCleanupError) {
+      console.error("Failed to clean Firestore analytics after post deletion:", analyticsCleanupError);
+    }
 
     revalidatePath("/");
     revalidatePath("/posts");

@@ -3,6 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { resolveVisitorId, setVisitorIdCookie } from "@/lib/analytics/visitor-identity";
 import { API_RATE_LIMITS } from "@/lib/api/security-policy";
 import { checkRequestRateLimit, rateLimitExceededResponse, setRateLimitHeaders } from "@/lib/rate-limit";
+import { getAdminFirestore, isFirestoreAnalyticsEnabled } from "@/lib/firebase/admin";
+import { recordFirestorePostView } from "@/lib/firebase/firestore-analytics";
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
   const rateLimit = checkRequestRateLimit(request, "analytics:views", API_RATE_LIMITS.views.limit);
@@ -29,14 +31,23 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const { visitorId, cookieValue } = resolveVisitorId(request);
 
     // Record view
-    await prisma.postView.create({
-      data: {
+    if (isFirestoreAnalyticsEnabled()) {
+      await recordFirestorePostView(getAdminFirestore(), {
         postId: post.id,
         visitorId,
         ipAddress,
         userAgent,
-      },
-    });
+      });
+    } else {
+      await prisma.postView.create({
+        data: {
+          postId: post.id,
+          visitorId,
+          ipAddress,
+          userAgent,
+        },
+      });
+    }
 
     // Views are recorded immediately. The home ranking has its own one-hour
     // cache lifetime; a view does not change the published content lists.

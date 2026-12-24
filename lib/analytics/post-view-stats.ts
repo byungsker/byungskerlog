@@ -1,5 +1,12 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { getAdminFirestore, isFirestoreAnalyticsEnabled } from "@/lib/firebase/admin";
+import {
+  getFirestoreDistinctPostViewCounts,
+  getFirestoreDistinctPostViewStats,
+  getFirestoreDistinctPostViewWindowStats,
+  getFirestoreDistinctVisitorCounts,
+} from "@/lib/firebase/firestore-analytics";
 
 export interface PostViewDateRange {
   gte: Date;
@@ -47,6 +54,10 @@ export async function getDistinctPostViewCounts(
     return [];
   }
 
+  if (isFirestoreAnalyticsEnabled()) {
+    return getFirestoreDistinctPostViewCounts(getAdminFirestore(), postIds, dateRange);
+  }
+
   const dateFilter = dateRange
     ? Prisma.sql`AND "viewedAt" >= ${dateRange.gte} AND "viewedAt" < ${dateRange.lt}`
     : Prisma.empty;
@@ -69,6 +80,10 @@ export async function getDistinctPostViewStats(
 ): Promise<DistinctPostViewStats[]> {
   if (postIds.length === 0) {
     return [];
+  }
+
+  if (isFirestoreAnalyticsEnabled()) {
+    return getFirestoreDistinctPostViewStats(getAdminFirestore(), postIds, dailyRange);
   }
 
   const rows = await prisma.$queryRaw<
@@ -97,6 +112,10 @@ export async function getDistinctPostViewWindowStats(
   postId: string,
   since: { daily: Date; weekly: Date; monthly: Date }
 ): Promise<DistinctPostViewWindowStats> {
+  if (isFirestoreAnalyticsEnabled()) {
+    return getFirestoreDistinctPostViewWindowStats(getAdminFirestore(), postId, since);
+  }
+
   const rows = await prisma.$queryRaw<
     Array<{
       totalViews: bigint | number;
@@ -125,6 +144,10 @@ export async function getDistinctPostViewWindowStats(
 }
 
 export async function getDistinctVisitorCounts(dateRange?: PostViewDateRange): Promise<number> {
+  if (isFirestoreAnalyticsEnabled()) {
+    return getFirestoreDistinctVisitorCounts(getAdminFirestore(), dateRange);
+  }
+
   const dateFilter = dateRange
     ? Prisma.sql`AND "viewedAt" >= ${dateRange.gte} AND "viewedAt" < ${dateRange.lt}`
     : Prisma.empty;

@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { API_RATE_LIMITS } from "@/lib/api/security-policy";
 import { checkRequestRateLimit, rateLimitExceededResponse, setRateLimitHeaders } from "@/lib/rate-limit";
+import { getAdminFirestore, isFirestoreAnalyticsEnabled } from "@/lib/firebase/admin";
+import { upsertFirestoreReadingSession } from "@/lib/firebase/firestore-analytics";
 
 interface ReadingSessionBody {
   sessionId: string;
@@ -41,39 +43,49 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const normalizedDepth = Math.min(100, Math.max(0, maxScrollDepth));
     const normalizedTime = Math.max(0, readingTime);
 
-    const existing = await prisma.readingSession.findUnique({
-      where: {
-        postId_sessionId: {
-          postId: post.id,
-          sessionId,
-        },
-      },
-    });
-
-    if (existing) {
-      await prisma.readingSession.update({
+    if (isFirestoreAnalyticsEnabled()) {
+      await upsertFirestoreReadingSession(getAdminFirestore(), {
+        postId: post.id,
+        sessionId,
+        maxScrollDepth: normalizedDepth,
+        readingTime: normalizedTime,
+        completed,
+      });
+    } else {
+      const existing = await prisma.readingSession.findUnique({
         where: {
           postId_sessionId: {
             postId: post.id,
             sessionId,
           },
         },
-        data: {
-          maxScrollDepth: Math.max(existing.maxScrollDepth, normalizedDepth),
-          readingTime: existing.readingTime + normalizedTime,
-          completed: existing.completed || completed,
-        },
       });
-    } else {
-      await prisma.readingSession.create({
-        data: {
-          postId: post.id,
-          sessionId,
-          maxScrollDepth: normalizedDepth,
-          readingTime: normalizedTime,
-          completed,
-        },
-      });
+
+      if (existing) {
+        await prisma.readingSession.update({
+          where: {
+            postId_sessionId: {
+              postId: post.id,
+              sessionId,
+            },
+          },
+          data: {
+            maxScrollDepth: Math.max(existing.maxScrollDepth, normalizedDepth),
+            readingTime: existing.readingTime + normalizedTime,
+            completed: existing.completed || completed,
+          },
+        });
+      } else {
+        await prisma.readingSession.create({
+          data: {
+            postId: post.id,
+            sessionId,
+            maxScrollDepth: normalizedDepth,
+            readingTime: normalizedTime,
+            completed,
+          },
+        });
+      }
     }
 
     const response = NextResponse.json({ success: true }, { status: 200 });
