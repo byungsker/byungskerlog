@@ -858,6 +858,15 @@ export async function getFirestorePostBySlug(
   return document ? getPostDetail(db, document) : null;
 }
 
+export async function getFirestorePublishedPostIdBySlug(
+  db: Firestore,
+  slug: string,
+  options: { includeSubSlug?: boolean; type?: "LONG" | "SHORT" } = {}
+): Promise<string | null> {
+  const document = await findPostSnapshot(db, slug, options);
+  return document ? document.id : null;
+}
+
 export async function getFirestorePublishedPostRedirectTarget(
   db: Firestore,
   slug: string

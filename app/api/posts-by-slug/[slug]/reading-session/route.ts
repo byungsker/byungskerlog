@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { API_RATE_LIMITS } from "@/lib/api/security-policy";
 import { checkRequestRateLimit, rateLimitExceededResponse, setRateLimitHeaders } from "@/lib/rate-limit";
-import { getAdminFirestore, isFirestoreAnalyticsEnabled } from "@/lib/firebase/admin";
+import { getAdminFirestore, isFirestoreAnalyticsEnabled, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getFirestorePublishedPostIdBySlug } from "@/lib/firebase/firestore-content";
 import { upsertFirestoreReadingSession } from "@/lib/firebase/firestore-analytics";
 
 interface ReadingSessionBody {
@@ -28,15 +29,19 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       return NextResponse.json({ error: "sessionId is required" }, { status: 400 });
     }
 
-    const post = await prisma.post.findFirst({
-      where: {
-        OR: [{ slug }, { subSlug: slug }],
-        type: "LONG",
-      },
-      select: { id: true },
-    });
+    const postId = isFirestoreContentBackendEnabled()
+      ? await getFirestorePublishedPostIdBySlug(getAdminFirestore(), slug, { includeSubSlug: true, type: "LONG" })
+      : (
+          await prisma.post.findFirst({
+            where: {
+              OR: [{ slug }, { subSlug: slug }],
+              type: "LONG",
+            },
+            select: { id: true },
+          })
+        )?.id;
 
-    if (!post) {
+    if (!postId) {
       return NextResponse.json({ error: "Post not found" }, { status: 404 });
     }
 
@@ -45,7 +50,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     if (isFirestoreAnalyticsEnabled()) {
       await upsertFirestoreReadingSession(getAdminFirestore(), {
-        postId: post.id,
+        postId,
         sessionId,
         maxScrollDepth: normalizedDepth,
         readingTime: normalizedTime,
@@ -55,7 +60,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       const existing = await prisma.readingSession.findUnique({
         where: {
           postId_sessionId: {
-            postId: post.id,
+            postId,
             sessionId,
           },
         },
@@ -65,7 +70,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         await prisma.readingSession.update({
           where: {
             postId_sessionId: {
-              postId: post.id,
+              postId,
               sessionId,
             },
           },
@@ -78,7 +83,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       } else {
         await prisma.readingSession.create({
           data: {
-            postId: post.id,
+            postId,
             sessionId,
             maxScrollDepth: normalizedDepth,
             readingTime: normalizedTime,

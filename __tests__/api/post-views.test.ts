@@ -13,8 +13,24 @@ const { mockRevalidatePostListCaches } = vi.hoisted(() => ({
 const { mockCheckRequestRateLimit } = vi.hoisted(() => ({
   mockCheckRequestRateLimit: vi.fn(),
 }));
+const mockGetAdminFirestore = vi.hoisted(() => vi.fn());
+const mockIsFirestoreAnalyticsEnabled = vi.hoisted(() => vi.fn(() => false));
+const mockIsFirestoreContentBackendEnabled = vi.hoisted(() => vi.fn(() => false));
+const mockGetFirestorePublishedPostIdBySlug = vi.hoisted(() => vi.fn());
+const mockRecordFirestorePostView = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/prisma", () => ({ prisma: mockPrisma }));
+vi.mock("@/lib/firebase/admin", () => ({
+  getAdminFirestore: mockGetAdminFirestore,
+  isFirestoreAnalyticsEnabled: mockIsFirestoreAnalyticsEnabled,
+  isFirestoreContentBackendEnabled: mockIsFirestoreContentBackendEnabled,
+}));
+vi.mock("@/lib/firebase/firestore-content", () => ({
+  getFirestorePublishedPostIdBySlug: mockGetFirestorePublishedPostIdBySlug,
+}));
+vi.mock("@/lib/firebase/firestore-analytics", () => ({
+  recordFirestorePostView: mockRecordFirestorePostView,
+}));
 vi.mock("@/lib/post-cache", () => ({ revalidatePostListCaches: mockRevalidatePostListCaches }));
 vi.mock("@/lib/rate-limit", async () => {
   const actual = await vi.importActual<typeof import("@/lib/rate-limit")>("@/lib/rate-limit");
@@ -30,6 +46,11 @@ describe("POST /api/posts-by-slug/[slug]/views", () => {
   beforeEach(() => {
     mockPrisma.post.findUnique.mockReset();
     mockPrisma.postView.create.mockReset();
+    mockGetAdminFirestore.mockReset();
+    mockIsFirestoreAnalyticsEnabled.mockReset().mockReturnValue(false);
+    mockIsFirestoreContentBackendEnabled.mockReset().mockReturnValue(false);
+    mockGetFirestorePublishedPostIdBySlug.mockReset();
+    mockRecordFirestorePostView.mockReset();
     mockRevalidatePostListCaches.mockReset();
     mockCheckRequestRateLimit.mockReset();
     mockCheckRequestRateLimit.mockReturnValue({
@@ -135,6 +156,27 @@ describe("POST /api/posts-by-slug/[slug]/views", () => {
     expect(response.status).toBe(429);
     expect(data.code).toBe("RATE_LIMIT_EXCEEDED");
     expect(response.headers.get("Retry-After")).toBeTruthy();
+    expect(mockPrisma.post.findUnique).not.toHaveBeenCalled();
+  });
+
+  it("Firestore가 활성화되면 게시글 ID와 조회 기록을 Firestore에서 처리한다", async () => {
+    const firestore = {};
+    mockIsFirestoreContentBackendEnabled.mockReturnValue(true);
+    mockIsFirestoreAnalyticsEnabled.mockReturnValue(true);
+    mockGetAdminFirestore.mockReturnValue(firestore);
+    mockGetFirestorePublishedPostIdBySlug.mockResolvedValue("post-1");
+
+    const response = await POST(
+      new NextRequest("http://localhost:3000/api/posts-by-slug/popular-post/views", { method: "POST" }),
+      params
+    );
+
+    expect(response.status).toBe(201);
+    expect(mockGetFirestorePublishedPostIdBySlug).toHaveBeenCalledWith(firestore, "popular-post");
+    expect(mockRecordFirestorePostView).toHaveBeenCalledWith(
+      firestore,
+      expect.objectContaining({ postId: "post-1", ipAddress: "unknown", userAgent: "unknown" })
+    );
     expect(mockPrisma.post.findUnique).not.toHaveBeenCalled();
   });
 });

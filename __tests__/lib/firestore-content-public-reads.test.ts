@@ -9,6 +9,7 @@ import {
   getFirestoreIndexablePostCount,
   getFirestorePublicPostArchive,
   getFirestorePublicContributionPosts,
+  getFirestorePublishedPostIdBySlug,
   getFirestorePublicPostsBySlugs,
   getFirestorePublicTagList,
   getFirestorePublicPostArchivePage,
@@ -327,6 +328,32 @@ describe("Firestore public reads", () => {
     );
 
     expect(result.map((post) => post.slug)).toEqual(["new-post", "react-basics", "other-post"]);
+  });
+
+  it("published post ID lookup supports sub-slugs and type filters", async () => {
+    const result = await getFirestorePublishedPostIdBySlug(
+      makeFirestore({
+        posts: [
+          makePost("long-post", {
+            slug: "canonical-post",
+            subSlug: "legacy-post",
+            seriesId: "series-1",
+            published: true,
+            type: "LONG",
+          }),
+          makePost("short-post", {
+            slug: "short-post",
+            seriesId: "series-1",
+            published: true,
+            type: "SHORT",
+          }),
+        ],
+      }),
+      "legacy-post",
+      { includeSubSlug: true, type: "LONG" }
+    );
+
+    expect(result).toBe("long-post");
   });
 
   it("series list counts published posts and excludes suppressed slugs", async () => {

@@ -3,7 +3,8 @@ import { prisma } from "@/lib/prisma";
 import { resolveVisitorId, setVisitorIdCookie } from "@/lib/analytics/visitor-identity";
 import { API_RATE_LIMITS } from "@/lib/api/security-policy";
 import { checkRequestRateLimit, rateLimitExceededResponse, setRateLimitHeaders } from "@/lib/rate-limit";
-import { getAdminFirestore, isFirestoreAnalyticsEnabled } from "@/lib/firebase/admin";
+import { getAdminFirestore, isFirestoreAnalyticsEnabled, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getFirestorePublishedPostIdBySlug } from "@/lib/firebase/firestore-content";
 import { recordFirestorePostView } from "@/lib/firebase/firestore-analytics";
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
@@ -16,12 +17,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const { slug } = await params;
 
     // Find post by slug
-    const post = await prisma.post.findUnique({
-      where: { slug },
-      select: { id: true },
-    });
+    const postId = isFirestoreContentBackendEnabled()
+      ? await getFirestorePublishedPostIdBySlug(getAdminFirestore(), slug)
+      : (await prisma.post.findUnique({ where: { slug }, select: { id: true } }))?.id;
 
-    if (!post) {
+    if (!postId) {
       return NextResponse.json({ error: "Post not found" }, { status: 404 });
     }
 
@@ -33,7 +33,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // Record view
     if (isFirestoreAnalyticsEnabled()) {
       await recordFirestorePostView(getAdminFirestore(), {
-        postId: post.id,
+        postId,
         visitorId,
         ipAddress,
         userAgent,
@@ -41,7 +41,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     } else {
       await prisma.postView.create({
         data: {
-          postId: post.id,
+          postId,
           visitorId,
           ipAddress,
           userAgent,
