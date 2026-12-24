@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAuthUser } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api/errors";
+import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { deleteFirestoreCustomSnippet, updateFirestoreCustomSnippet } from "@/lib/firebase/firestore-admin-content";
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -13,6 +15,17 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
     const { id } = await params;
     const body = await request.json();
     const { name, content, shortcut, order } = body;
+
+    if (isFirestoreContentBackendEnabled()) {
+      const snippet = await updateFirestoreCustomSnippet(getAdminFirestore(), id, {
+        ...(name !== undefined && { name }),
+        ...(content !== undefined && { content }),
+        ...(shortcut !== undefined && { shortcut }),
+        ...(order !== undefined && { order }),
+      });
+      if (!snippet) throw ApiError.notFound("Snippet");
+      return NextResponse.json(snippet);
+    }
 
     const snippet = await prisma.customSnippet.update({
       where: { id },
@@ -41,6 +54,12 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
     }
 
     const { id } = await params;
+
+    if (isFirestoreContentBackendEnabled()) {
+      const deleted = await deleteFirestoreCustomSnippet(getAdminFirestore(), id);
+      if (!deleted) throw ApiError.notFound("Snippet");
+      return NextResponse.json({ message: "Snippet deleted successfully" });
+    }
 
     await prisma.customSnippet.delete({
       where: { id },

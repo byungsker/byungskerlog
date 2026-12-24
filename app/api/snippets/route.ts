@@ -2,9 +2,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAuthUser } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api/errors";
+import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { createFirestoreCustomSnippet, getFirestoreCustomSnippets } from "@/lib/firebase/firestore-admin-content";
 
 export async function GET() {
   try {
+    if (isFirestoreContentBackendEnabled()) {
+      return NextResponse.json(await getFirestoreCustomSnippets(getAdminFirestore()));
+    }
+
     const snippets = await prisma.customSnippet.findMany({
       orderBy: { order: "asc" },
     });
@@ -26,6 +32,11 @@ export async function POST(request: NextRequest) {
 
     if (!name || !content) {
       throw ApiError.validationError("name and content are required");
+    }
+
+    if (isFirestoreContentBackendEnabled()) {
+      const snippet = await createFirestoreCustomSnippet(getAdminFirestore(), { name, content, shortcut, order });
+      return NextResponse.json(snippet, { status: 201 });
     }
 
     const maxOrder = await prisma.customSnippet.aggregate({
