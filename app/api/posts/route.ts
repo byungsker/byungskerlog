@@ -9,8 +9,9 @@ import { getUtcDateOnly, parseAnalyticsDateRange } from "@/lib/analytics/date-ra
 import { getDistinctPostViewStats } from "@/lib/analytics/post-view-stats";
 import { getPublicPostSlugFilter } from "@/lib/public-post-policy";
 import { buildPostTagsPayload } from "@/lib/server/post-tags";
-import { getAdminFirestore, isFirestoreAnalyticsEnabled } from "@/lib/firebase/admin";
+import { getAdminFirestore, isFirestoreAnalyticsEnabled, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
 import { getFirestoreReadingStatsByPost } from "@/lib/firebase/firestore-analytics";
+import { getFirestoreTagPageData } from "@/lib/firebase/firestore-content";
 import { syncFirestorePostsFromPrisma } from "@/lib/firebase/firestore-content-sync";
 
 async function generateUniqueSlug(baseSlug: string): Promise<string> {
@@ -280,21 +281,43 @@ export async function GET(request: NextRequest) {
       threadsUrl: true,
     } as const;
 
-    const [total, postsRaw] = await Promise.all([
-      prisma.post.count({ where }),
-      prisma.post.findMany({
-        where,
-        orderBy: { createdAt: sortBy === "asc" ? "asc" : "desc" },
-        skip,
-        take: limit,
-        select: includeUnpublished ? adminPostSelect : publicPostSelect,
-      }),
-    ]);
+    const useFirestoreTagBackend =
+      isFirestoreContentBackendEnabled() &&
+      Boolean(tag) &&
+      !includeUnpublished &&
+      !type &&
+      !startDate &&
+      !endDate &&
+      !search?.trim();
+    const { total, posts } = await (async () => {
+      if (useFirestoreTagBackend && tag) {
+        const tagData = await getFirestoreTagPageData(getAdminFirestore(), tag);
+        const tagPosts = [...(tagData?.posts ?? [])];
+        if (sortBy === "asc") {
+          tagPosts.sort((left, right) => left.createdAt.getTime() - right.createdAt.getTime());
+        }
+        return { total: tagPosts.length, posts: tagPosts.slice(skip, skip + limit) };
+      }
 
-    const posts = postsRaw.map((post) => ({
-      ...post,
-      tags: post.tags.map((t) => t.name),
-    }));
+      const [total, postsRaw] = await Promise.all([
+        prisma.post.count({ where }),
+        prisma.post.findMany({
+          where,
+          orderBy: { createdAt: sortBy === "asc" ? "asc" : "desc" },
+          skip,
+          take: limit,
+          select: includeUnpublished ? adminPostSelect : publicPostSelect,
+        }),
+      ]);
+
+      return {
+        total,
+        posts: postsRaw.map((post) => ({
+          ...post,
+          tags: post.tags.map((t) => t.name),
+        })),
+      };
+    })();
 
     const today = getUtcDateOnly();
     const { gte: startOfToday, lt: startOfTomorrow } = parseAnalyticsDateRange(today, today);

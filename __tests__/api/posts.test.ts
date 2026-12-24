@@ -11,6 +11,15 @@ vi.mock("@/lib/auth", () => ({
   getAuthUser: vi.fn(),
   isAuthorizedAdmin: vi.fn(),
 }));
+vi.mock("@/lib/firebase/admin", () => ({
+  getAdminFirestore: vi.fn(),
+  isFirestoreAnalyticsEnabled: vi.fn(() => false),
+  isFirestoreContentBackendEnabled: vi.fn(() => false),
+  isFirestoreContentSyncEnabled: vi.fn(() => false),
+}));
+vi.mock("@/lib/firebase/firestore-content", () => ({
+  getFirestoreTagPageData: vi.fn(),
+}));
 
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
@@ -19,12 +28,17 @@ vi.mock("next/cache", () => ({
 
 import { GET, POST } from "@/app/api/posts/route";
 import { getAuthUser, isAuthorizedAdmin } from "@/lib/auth";
+import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getFirestoreTagPageData } from "@/lib/firebase/firestore-content";
 import { mockPrisma, resetPrismaMocks } from "../mocks/prisma";
 
 const mockGetAuthUser = vi.mocked(getAuthUser);
 const mockIsAuthorizedAdmin = vi.mocked(isAuthorizedAdmin);
 const mockRevalidatePath = vi.mocked(revalidatePath);
 const mockRevalidateTag = vi.mocked(revalidateTag);
+const mockGetAdminFirestore = vi.mocked(getAdminFirestore);
+const mockIsFirestoreContentBackendEnabled = vi.mocked(isFirestoreContentBackendEnabled);
+const mockGetFirestoreTagPageData = vi.mocked(getFirestoreTagPageData);
 
 function createGetRequest(path: string): NextRequest {
   return new NextRequest(new URL(path, "http://localhost:3000"));
@@ -47,6 +61,9 @@ describe("게시글 목록 조회 GET /api/posts", () => {
     mockIsAuthorizedAdmin.mockReset();
     mockRevalidatePath.mockReset();
     mockRevalidateTag.mockReset();
+    mockGetAdminFirestore.mockReset();
+    mockIsFirestoreContentBackendEnabled.mockReset().mockReturnValue(false);
+    mockGetFirestoreTagPageData.mockReset();
   });
 
   it("게시글 목록을 성공적으로 조회한다", async () => {
@@ -218,6 +235,61 @@ describe("게시글 목록 조회 GET /api/posts", () => {
     expect(data.posts).toHaveLength(0);
     expect(data.pagination.page).toBe(2);
     expect(data.pagination.limit).toBe(10);
+  });
+
+  it("Firestore가 활성화되면 공개 태그 조회를 Firestore에서 페이지 단위로 반환한다", async () => {
+    const firestore = {} as ReturnType<typeof getAdminFirestore>;
+    const createdAt = new Date("2024-01-01T00:00:00.000Z");
+    mockIsFirestoreContentBackendEnabled.mockReturnValue(true);
+    mockGetAdminFirestore.mockReturnValue(firestore);
+    mockGetFirestoreTagPageData.mockResolvedValue({
+      id: "tag-1",
+      name: "react",
+      slug: "react",
+      indexablePostCount: 2,
+      posts: [
+        {
+          id: "post-1",
+          title: "첫 글",
+          slug: "first-post",
+          subSlug: null,
+          excerpt: null,
+          content: "내용",
+          thumbnail: null,
+          type: "LONG",
+          published: true,
+          createdAt,
+          updatedAt: createdAt,
+          tags: ["react"],
+          series: null,
+        },
+        {
+          id: "post-2",
+          title: "둘째 글",
+          slug: "second-post",
+          subSlug: null,
+          excerpt: null,
+          content: "내용",
+          thumbnail: null,
+          type: "SHORT",
+          published: true,
+          createdAt,
+          updatedAt: createdAt,
+          tags: ["react"],
+          series: null,
+        },
+      ],
+    });
+
+    const response = await GET(createGetRequest("/api/posts?tag=react&page=2&limit=1"));
+    const data = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(data.posts.map((post: { slug: string }) => post.slug)).toEqual(["second-post"]);
+    expect(data.pagination).toEqual({ page: 2, limit: 1, total: 2, totalPages: 2 });
+    expect(mockGetFirestoreTagPageData).toHaveBeenCalledWith(firestore, "react");
+    expect(mockPrisma.post.findMany).not.toHaveBeenCalled();
+    expect(mockPrisma.post.count).not.toHaveBeenCalled();
   });
 
   it("비로그인 사용자는 비공개 게시글 목록을 요청할 수 없다", async () => {

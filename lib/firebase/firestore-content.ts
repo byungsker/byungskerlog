@@ -108,11 +108,16 @@ export interface FirestoreTagPagePost {
   id: string;
   title: string;
   slug: string;
+  subSlug: string | null;
   excerpt: string | null;
   content: string;
+  thumbnail: string | null;
   type: "LONG" | "SHORT";
+  published: true;
   createdAt: Date;
+  updatedAt: Date;
   tags: string[];
+  series: { id: string; name: string; slug: string } | null;
 }
 
 export interface FirestoreTagPageData {
@@ -593,16 +598,31 @@ export async function getFirestoreTagPageData(db: Firestore, tagName: string): P
       const tagIds = Array.isArray(source.tagIds)
         ? source.tagIds.filter((tagId): tagId is string => typeof tagId === "string")
         : [];
-      const tags = await getTagNames(db, tagIds);
+      const [tags, seriesData] = await Promise.all([
+        getTagNames(db, tagIds),
+        typeof source.seriesId === "string" ? getDocumentData(db, `series/${source.seriesId}`) : Promise.resolve(null),
+      ]);
+      const series =
+        seriesData &&
+        typeof seriesData.id === "string" &&
+        typeof seriesData.name === "string" &&
+        typeof seriesData.slug === "string"
+          ? { id: seriesData.id, name: seriesData.name, slug: seriesData.slug }
+          : null;
       return {
         id: document.id,
         title: source.title,
         slug: source.slug,
+        subSlug: typeof source.subSlug === "string" ? source.subSlug : null,
         excerpt: typeof source.excerpt === "string" ? source.excerpt : null,
         content: source.content,
+        thumbnail: typeof source.thumbnail === "string" ? source.thumbnail : null,
         type: source.type,
+        published: true as const,
         createdAt: toDate(source.createdAt, "createdAt"),
+        updatedAt: toDate(source.updatedAt, "updatedAt"),
         tags: tags.map((tag) => tag.name),
+        series,
       };
     })
   );
