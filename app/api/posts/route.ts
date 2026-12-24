@@ -11,7 +11,7 @@ import { getPublicPostSlugFilter } from "@/lib/public-post-policy";
 import { buildPostTagsPayload } from "@/lib/server/post-tags";
 import { getAdminFirestore, isFirestoreAnalyticsEnabled, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
 import { getFirestoreReadingStatsByPost } from "@/lib/firebase/firestore-analytics";
-import { getFirestoreTagPageData } from "@/lib/firebase/firestore-content";
+import { getFirestorePublicPostArchivePage, getFirestoreTagPageData } from "@/lib/firebase/firestore-content";
 import { syncFirestorePostsFromPrisma } from "@/lib/firebase/firestore-content-sync";
 
 async function generateUniqueSlug(baseSlug: string): Promise<string> {
@@ -289,6 +289,8 @@ export async function GET(request: NextRequest) {
       !startDate &&
       !endDate &&
       !search?.trim();
+    const useFirestoreArchiveBackend =
+      isFirestoreContentBackendEnabled() && !includeUnpublished && !tag && !startDate && !endDate && !search?.trim();
     const { total, posts } = await (async () => {
       if (useFirestoreTagBackend && tag) {
         const tagData = await getFirestoreTagPageData(getAdminFirestore(), tag);
@@ -297,6 +299,16 @@ export async function GET(request: NextRequest) {
           tagPosts.sort((left, right) => left.createdAt.getTime() - right.createdAt.getTime());
         }
         return { total: tagPosts.length, posts: tagPosts.slice(skip, skip + limit) };
+      }
+
+      if (useFirestoreArchiveBackend) {
+        const result = await getFirestorePublicPostArchivePage(getAdminFirestore(), {
+          type: type === "LONG" || type === "SHORT" ? type : undefined,
+          page,
+          limit,
+          sortBy: sortBy === "asc" ? "asc" : "desc",
+        });
+        return { total: result.pagination.total, posts: result.posts };
       }
 
       const [total, postsRaw] = await Promise.all([

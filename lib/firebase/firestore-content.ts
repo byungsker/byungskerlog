@@ -422,7 +422,7 @@ export async function getFirestoreFeedPosts(db: Firestore, limit = 20): Promise<
 
 export async function getFirestorePublicPostArchivePage(
   db: Firestore,
-  input: { type: "LONG" | "SHORT"; page: number; limit: number }
+  input: { type?: "LONG" | "SHORT"; page: number; limit: number; sortBy?: "asc" | "desc" }
 ): Promise<{
   posts: FirestorePostArchiveItem[];
   pagination: { page: number; limit: number; total: number; totalPages: number };
@@ -430,10 +430,9 @@ export async function getFirestorePublicPostArchivePage(
   const page = Number.isFinite(input.page) && input.page >= 1 ? Math.floor(input.page) : 1;
   const limit = Number.isFinite(input.limit) && input.limit >= 1 ? Math.floor(input.limit) : 1;
   const skip = (page - 1) * limit;
-  const baseQuery: Query<DocumentData> = db
-    .collection("posts")
-    .where("published", "==", true)
-    .where("type", "==", input.type);
+  let baseQuery: Query<DocumentData> = db.collection("posts").where("published", "==", true);
+  if (input.type) baseQuery = baseQuery.where("type", "==", input.type);
+  const direction = input.sortBy === "asc" ? "asc" : "desc";
 
   const [allCount, suppressedCounts] = await Promise.all([
     baseQuery.count().get(),
@@ -446,7 +445,7 @@ export async function getFirestorePublicPostArchivePage(
   const targetCount = skip + limit;
   const indexDocuments: QueryDocumentSnapshot<DocumentData>[] = [];
   let scanLimit = Math.min(100, targetCount + PUBLICLY_SUPPRESSED_POST_SLUGS.length);
-  let query = baseQuery.orderBy("createdAt", "desc").select("slug", "createdAt").limit(scanLimit);
+  let query = baseQuery.orderBy("createdAt", direction).select("slug", "createdAt").limit(scanLimit);
 
   while (indexDocuments.length < targetCount) {
     const snapshot = await query.get();
