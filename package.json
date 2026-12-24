@@ -92,6 +92,7 @@
     "@vitejs/plugin-react": "^5.1.2",
     "eslint": "^9",
     "eslint-config-next": "^16.2.12",
+    "firebase-admin": "^13.10.0",
     "jsdom": "^27.0.1",
     "msw": "^2.12.7",
     "prettier": "^3.7.4",
