@@ -4,27 +4,17 @@ Instructions for AI coding agents working in this repository.
 
 ## Project Overview
 
-Next.js 16 personal blog with Neon PostgreSQL (Prisma), Stack Auth, TipTap editor, deployed on Vercel.
+Next.js 16 personal blog with Firebase Authentication and Firestore migration in progress, TipTap editor, deployed on Firebase App Hosting staging.
 
-## Delivery and Release Policy (MANDATORY)
+## Git Delivery Policy
 
-- Primary delivery unit: `web`
-- Primary delivery profile: `web-continuous`
-- Protected production and PR base branch: `main`
-- Active target versions and promotion sources:
-  `.byungskerlab/release-lines.json`
-- Branch and pull-request validation policy:
-  `.byungskerlab/branch-policy.json`
-- Work branches use
-  `[codex/]<type>/web/<exact-semver>/<issue-or-scope>` and target `main`.
-- The legacy `dev` branch may remain temporarily for historical staging
-  compatibility, but new product work and pull requests must not target it.
-- Production promotion is reviewed PR/preview → `main` → the same verified
-  commit deployed by Vercel. Preserve the previous verified deployment as the
-  rollback target.
-- Before any branch, commit, push, PR, review, merge, tag, or deployment,
-  independently verify the complete Target Delivery Contract and the
-  fail-closed `Target Version Contract` check.
+- 제품 변경의 delivery unit은 `web`이다.
+- 보호된 운영 및 PR base branch는 `main`이다.
+- 작업 branch는 Conventional Commit type과 scope를 사용해
+  `<type>(<scope>)/web/<issue>` 형식으로 만든다. 예: `feat(firebase-sql-connect)/web/sql-connect-poc`.
+- 신규 작업과 PR은 `main`을 대상으로 한다.
+- Production 반영은 검증된 PR과 Preview를 거쳐 `main`에 병합한 뒤,
+  같은 검증 commit을 Vercel에 배포한다. 직전 검증 배포를 rollback 대상으로 보존한다.
 
 ## Database Environment (CRITICAL)
 
@@ -370,7 +360,7 @@ export function usePost(id: string, options: UsePostOptions = {}) {
 ## Git Conventions
 
 - Use English conventional commits with Korean bullets
-- Create target-versioned work branches and open PRs to `main`
+- Create work branches as `<type>(<scope>)/web/<issue>` and open PRs to `main`
 - Push only when work chunk is complete, use "Merge Pull Request" (not squash)
 
 ## Key Paths

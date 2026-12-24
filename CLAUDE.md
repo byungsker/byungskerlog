@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is a Next.js 16-based personal blog application with admin capabilities. The blog supports markdown content with syntax highlighting, uses Neon PostgreSQL database via Prisma, and Stack Auth for authentication. Deployed on Vercel.
+This is a Next.js 16-based personal blog application with admin capabilities. The blog supports markdown content with syntax highlighting, uses Firebase Authentication for sign-in, and is being migrated to Firebase services.
 
 ## Style Rules
 
@@ -32,23 +32,20 @@ This is a Next.js 16-based personal blog application with admin capabilities. Th
 ```
 main (보호된 운영·PR base)
   ↑ 검증된 PR
-[codex/]<type>/web/<exact-semver>/<issue-or-scope>
+<type>(<scope>)/web/<issue>
 ```
 
-- **main**: `web-continuous` 프로파일의 보호된 운영·PR base.
+- **main**: 보호된 운영·PR base.
 - **dev**: 과거 staging 호환을 위해 일시적으로 남아 있을 수 있으나,
   신규 작업의 base 또는 PR target으로 사용하지 않는다.
-- 작업 브랜치: `.byungskerlab/release-lines.json`의 활성 버전과
-  `.byungskerlab/branch-policy.json`의 delivery unit을 정확히 따른다.
-- 모든 PR은 `Target-Delivery-Unit`, `Target-Version`,
-  `Delivery-Profile` 메타데이터와 fail-closed 검사를 충족해야 한다.
+- 작업 branch는 Conventional Commit type과 scope를 사용해
+  `<type>(<scope>)/web/<issue>` 형식으로 만든다. 예: `feat(firebase-sql-connect)/web/sql-connect-poc`.
 
 ### PR Rules
 
 - 요청한 작업이 '덩어리' 단위라면 맥락에 맞추어 브랜치를 생성해서 작업해야해.
   - 맥락 별로 커밋을 만들며 진행해야해.
-  - 작업 덩어리가 완료되면 활성 타깃 버전을 포함한 작업 브랜치에서
-    **main**을 향하는 PR을 생성한다.
+  - 작업 덩어리가 완료되면 규칙에 맞는 작업 branch에서 **main**을 향하는 PR을 생성한다.
   ```
   > 이번 PR의 목적을 한 문장으로 요약해주세요.
   >
@@ -100,8 +97,8 @@ main (보호된 운영·PR base)
 ````
 - git push는 요청한 **작업 덩어리**가 전부 완료된 경우에만 수행해야한다. (한 커밋이 완료되었다고 바로 푸시하지 말 것)
 - git push 후 CI 확인 워크플로우는 `~/.claude/skills/git-ci-workflow/SKILL.md` 참조
-- main 브랜치에 직접 커밋하거나 푸시하지 않는다. 활성 타깃 버전의
-  작업 브랜치를 만들고 검증된 PR을 통해서만 병합한다.
+- main 브랜치에 직접 커밋하거나 푸시하지 않는다. 규칙에 맞는 작업 branch를 만들고
+  검증된 PR을 통해서만 병합한다.
   - 그리고 내가 Merge(머지, 병합)하라고 명령하는건 전부 PR에서 'Merge Pull Request' 하는 것을 의미하는거야. squash 같은 명령어로 머지하지마.
 
 ## Code Rules
@@ -183,24 +180,24 @@ npm run create-admin        # Generate SQL for creating admin account
   - `Page`: 정적 페이지 (About 등) 관리
   - `Draft`: 임시저장 글 (authorId 기반)
 
-### Authentication System
+### 인증 시스템
 
-The application uses **Stack Auth** (@stackframe/stack):
+Firebase Authentication의 Google provider를 사용한다.
 
-- Client configuration in `stack/client.tsx`
-- Server configuration in `stack/server.tsx`
-- Auth handler route at `app/handler/[...stack]/page.tsx`
-- Uses `nextjs-cookie` token store
-- Requires three environment variables:
-  - `NEXT_PUBLIC_STACK_PROJECT_ID`
-  - `NEXT_PUBLIC_STACK_PUBLISHABLE_CLIENT_KEY`
-  - `STACK_SECRET_SERVER_KEY`
+- `firebase.json`에서 Google sign-in provider와 authorized redirect URI를 관리한다.
+- Client는 Google popup 로그인 후 Firebase ID token을 `/api/auth/session`에 전달한다.
+- 서버는 Firebase Admin SDK로 token을 확인하고 5일짜리 `httpOnly` session cookie를 발급한다.
+- `proxy.ts`는 session cookie와 verified email allowlist를 확인해 `/admin/*`를 보호한다.
+- API route는 `getAuthUser()`와 `isAuthorizedAdmin()`으로 요청 권한을 각각 검증한다.
+- Web app 설정은 `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, `NEXT_PUBLIC_FIREBASE_APP_ID`를 사용한다.
 
-### Middleware & Route Protection
+### Proxy 및 Route 보호
 
-- `middleware.ts` uses Stack Auth's server API to check authentication
-- Protects all `/admin/*` routes
-- Unauthenticated users redirected to `/handler/sign-in` with return URL
+`proxy.ts`는 Firebase Admin SDK로 session cookie를 검증한다.
+
+- 인증하지 않은 사용자는 `/handler/sign-in`으로 이동하며 로그인 후 원래 admin route로 돌아온다.
+- verified email allowlist에 없는 계정은 `/unauthorized`로 이동한다.
+- API route는 Proxy matcher에서 제외되며 각 handler가 직접 인증과 권한을 확인한다.
 
 ### Application Structure
 
@@ -221,7 +218,7 @@ The application uses **Stack Auth** (@stackframe/stack):
 - `/admin/posts` - Admin post management
 - `/admin/drafts` - Admin draft management
 - `/unauthorized` - Unauthorized access page
-- `/handler/sign-in`, `/handler/sign-up` - Stack Auth handler pages
+- `/handler/sign-in` - Firebase Google sign-in page
 - `/sitemap.ts` - Dynamic sitemap generation
 - `/robots.ts` - robots.txt configuration
 - `/feed.xml` - RSS feed
@@ -285,11 +282,7 @@ Others:
 
 ### Admin Account Management
 
-Admin authentication is managed entirely through Stack Auth:
-
-- Create admin accounts in Stack Auth dashboard (https://app.stack-auth.com)
-- No database-level admin accounts
-- All users authenticated through Stack Auth can access admin routes
+Firebase Authentication manages sign-in. Verified emails in `lib/auth-allowlist.ts` can receive a server session cookie; only the admin allowlist can access `/admin/*`.
 
 ### Important Conventions
 
@@ -355,11 +348,11 @@ Database:
 - `DATABASE_URL` - Neon PostgreSQL connection string (pooled)
 - `DATABASE_URL_UNPOOLED` - Direct connection for migrations
 
-Stack Auth:
+Firebase Authentication:
 
-- `NEXT_PUBLIC_STACK_PROJECT_ID` - Stack Auth project ID
-- `NEXT_PUBLIC_STACK_PUBLISHABLE_CLIENT_KEY` - Stack Auth publishable key
-- `STACK_SECRET_SERVER_KEY` - Stack Auth secret key (server-side only)
+- `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, and `NEXT_PUBLIC_FIREBASE_APP_ID` - Firebase Web app configuration
+- `FIREBASE_PROJECT_ID` - Firebase project used by the Admin SDK
+- App Hosting uses its default service account for Firebase Admin SDK credentials
 
 Giscus Comments:
 
@@ -392,7 +385,8 @@ Core:
 - `next` (v16) - React framework
 - `react` (v19) - UI library
 - `prisma` / `@prisma/client` - Database ORM
-- `@stackframe/stack` - Authentication
+- `firebase` - Firebase Authentication Web SDK
+- `firebase-admin` - server-side Authentication and Firestore
 
 Editor:
 
