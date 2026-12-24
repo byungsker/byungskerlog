@@ -9,6 +9,7 @@ import {
   getFirestoreIndexablePostCount,
   getFirestorePublicPostArchive,
   getFirestorePublicContributionPosts,
+  getFirestorePublishedAnalyticsPosts,
   getFirestorePublishedPostIdBySlug,
   getFirestorePublicPostsBySlugs,
   getFirestorePublicTagList,
@@ -128,6 +129,18 @@ function makeFirestore(documents: Record<string, StoredDocument[]>): Firestore {
 function matchesFilter(document: StoredDocument, filter: MockFilter): boolean {
   if (filter.operator === "array-contains") {
     return Array.isArray(document.data[filter.field]) && document.data[filter.field].includes(filter.value);
+  }
+  if (filter.operator === ">=" || filter.operator === "<") {
+    const value = document.data[filter.field];
+    const actual =
+      value instanceof Timestamp ? value.toMillis() : value instanceof Date ? value.getTime() : Number(value);
+    const expected =
+      filter.value instanceof Timestamp
+        ? filter.value.toMillis()
+        : filter.value instanceof Date
+          ? filter.value.getTime()
+          : Number(filter.value);
+    return filter.operator === ">=" ? actual >= expected : actual < expected;
   }
   return document.data[filter.field] === filter.value;
 }
@@ -354,6 +367,63 @@ describe("Firestore public reads", () => {
     );
 
     expect(result).toBe("long-post");
+  });
+
+  it("analytics post lookup filters published posts by type and UTC date range and resolves tags", async () => {
+    const result = await getFirestorePublishedAnalyticsPosts(
+      makeFirestore({
+        posts: [
+          makePost("in-range", {
+            slug: "in-range",
+            seriesId: "series-1",
+            published: true,
+            type: "LONG",
+            createdAt: Timestamp.fromDate(new Date("2024-01-15T12:00:00.000Z")),
+            tagIds: ["tag-1"],
+          }),
+          makePost("old-post", {
+            slug: "old-post",
+            seriesId: "series-1",
+            published: true,
+            type: "LONG",
+            createdAt: Timestamp.fromDate(new Date("2023-12-31T23:59:59.000Z")),
+          }),
+          makePost("short-post", {
+            slug: "short-post",
+            seriesId: "series-1",
+            published: true,
+            type: "SHORT",
+            createdAt: Timestamp.fromDate(new Date("2024-01-15T12:00:00.000Z")),
+          }),
+          makePost("draft-post", {
+            slug: "draft-post",
+            seriesId: "series-1",
+            published: false,
+            type: "LONG",
+            createdAt: Timestamp.fromDate(new Date("2024-01-15T12:00:00.000Z")),
+          }),
+        ],
+        tags: [{ id: "tag-1", data: { name: "React" } }],
+      }),
+      {
+        type: "LONG",
+        includeTags: true,
+        createdAt: {
+          gte: new Date("2024-01-01T00:00:00.000Z"),
+          lt: new Date("2024-02-01T00:00:00.000Z"),
+        },
+      }
+    );
+
+    expect(result).toEqual([
+      {
+        id: "in-range",
+        title: "React 기초",
+        slug: "in-range",
+        createdAt: new Date("2024-01-15T12:00:00.000Z"),
+        tags: [{ name: "React" }],
+      },
+    ]);
   });
 
   it("series list counts published posts and excludes suppressed slugs", async () => {

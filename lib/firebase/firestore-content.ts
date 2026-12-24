@@ -141,6 +141,14 @@ export interface FirestorePostArchiveItem {
   series: { id: string; name: string; slug: string } | null;
 }
 
+export interface FirestorePublishedAnalyticsPost {
+  id: string;
+  title: string;
+  slug: string;
+  createdAt: Date;
+  tags: Array<{ name: string }>;
+}
+
 export interface FirestoreTagListItem {
   id: string;
   slug: string;
@@ -288,6 +296,51 @@ export async function getFirestorePublicContributionPosts(db: Firestore): Promis
   });
 
   return posts.sort((left, right) => right.createdAt.getTime() - left.createdAt.getTime());
+}
+
+export async function getFirestorePublishedAnalyticsPosts(
+  db: Firestore,
+  input: { type?: "LONG" | "SHORT"; createdAt?: { gte: Date; lt: Date }; includeTags?: boolean } = {}
+): Promise<FirestorePublishedAnalyticsPost[]> {
+  let query = db.collection("posts").where("published", "==", true);
+  if (input.type) query = query.where("type", "==", input.type);
+  if (input.createdAt) {
+    query = query.where("createdAt", ">=", input.createdAt.gte).where("createdAt", "<", input.createdAt.lt);
+  }
+
+  const snapshot = await query.select("title", "slug", "createdAt", "tagIds").get();
+  const tagNames = input.includeTags
+    ? new Map(
+        (await db.collection("tags").select("name").get()).docs.flatMap((document) => {
+          const name = document.get("name");
+          return typeof name === "string" ? [[document.id, name] as const] : [];
+        })
+      )
+    : new Map<string, string>();
+
+  return snapshot.docs.map((document) => {
+    const source = document.data();
+    if (typeof source.title !== "string" || typeof source.slug !== "string") {
+      throw new Error("Firestore Analytics Post has invalid title or slug fields.");
+    }
+    const tagIds = Array.isArray(source.tagIds)
+      ? source.tagIds.filter((tagId): tagId is string => typeof tagId === "string")
+      : [];
+
+    return {
+      id: document.id,
+      title: source.title,
+      slug: source.slug,
+      createdAt: toDate(source.createdAt, "createdAt"),
+      tags: input.includeTags
+        ? tagIds.map((tagId) => {
+            const name = tagNames.get(tagId);
+            if (!name) throw new Error("Firestore Post contains a missing Tag reference.");
+            return { name };
+          })
+        : [],
+    };
+  });
 }
 
 async function getFirestoreBookPosts(db: Firestore, bookId: string): Promise<FirestoreBookDetail["posts"]> {

@@ -4,8 +4,9 @@ import { getAuthUser, isAuthorizedAdmin } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api/errors";
 import { parseAnalyticsDateRange, type AnalyticsDateRange } from "@/lib/analytics/date-range";
 import { getDistinctPostViewCounts } from "@/lib/analytics/post-view-stats";
-import { getAdminFirestore, isFirestoreAnalyticsEnabled } from "@/lib/firebase/admin";
+import { getAdminFirestore, isFirestoreAnalyticsEnabled, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
 import { getFirestoreReadingStatsByPost } from "@/lib/firebase/firestore-analytics";
+import { getFirestorePublishedAnalyticsPosts } from "@/lib/firebase/firestore-content";
 
 type StatType = "category" | "views" | "count" | "reading";
 type PostType = "LONG" | "SHORT";
@@ -85,14 +86,20 @@ export async function GET(request: NextRequest) {
 }
 
 async function getCategoryStats(where: { published: true; type?: PostType; createdAt: AnalyticsDateRange }) {
-  const posts = await prisma.post.findMany({
-    where,
-    select: {
-      tags: {
-        select: { name: true },
-      },
-    },
-  });
+  const posts = isFirestoreContentBackendEnabled()
+    ? await getFirestorePublishedAnalyticsPosts(getAdminFirestore(), {
+        type: where.type,
+        createdAt: where.createdAt,
+        includeTags: true,
+      })
+    : await prisma.post.findMany({
+        where,
+        select: {
+          tags: {
+            select: { name: true },
+          },
+        },
+      });
 
   const tagCounts: Record<string, number> = {};
   posts.forEach((post) => {
@@ -114,10 +121,12 @@ async function getViewsStats(
   },
   dateRange: AnalyticsDateRange
 ) {
-  const posts = await prisma.post.findMany({
-    where,
-    select: { id: true, title: true, slug: true },
-  });
+  const posts = isFirestoreContentBackendEnabled()
+    ? await getFirestorePublishedAnalyticsPosts(getAdminFirestore(), { type: where.type })
+    : await prisma.post.findMany({
+        where,
+        select: { id: true, title: true, slug: true },
+      });
 
   const postIds = posts.map((p) => p.id);
 
@@ -141,11 +150,13 @@ async function getViewsStats(
 }
 
 async function getCountStats(where: { published: true; type?: PostType; createdAt: AnalyticsDateRange }) {
-  const posts = await prisma.post.findMany({
-    where,
-    select: { createdAt: true },
-    orderBy: { createdAt: "asc" },
-  });
+  const posts = isFirestoreContentBackendEnabled()
+    ? await getFirestorePublishedAnalyticsPosts(getAdminFirestore(), { type: where.type, createdAt: where.createdAt })
+    : await prisma.post.findMany({
+        where,
+        select: { createdAt: true },
+        orderBy: { createdAt: "asc" },
+      });
 
   const dateCounts: Record<string, number> = {};
   posts.forEach((post) => {
@@ -171,10 +182,12 @@ async function getReadingStats(
 
   const longWhere = { ...where, type: "LONG" as const };
 
-  const posts = await prisma.post.findMany({
-    where: longWhere,
-    select: { id: true, title: true, slug: true },
-  });
+  const posts = isFirestoreContentBackendEnabled()
+    ? await getFirestorePublishedAnalyticsPosts(getAdminFirestore(), { type: "LONG" })
+    : await prisma.post.findMany({
+        where: longWhere,
+        select: { id: true, title: true, slug: true },
+      });
 
   const postIds = posts.map((p) => p.id);
 
