@@ -1,22 +1,15 @@
-"use client";
+import { FirebaseSignIn } from "@/components/auth/FirebaseSignIn";
 
-import { SignIn } from "@stackframe/stack";
+interface SignInPageProps {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}
 
-export default function SignInPage() {
-  return (
-    <div className="min-h-screen flex items-center justify-center bg-background">
-      <div className="sign-in-container">
-        <SignIn fullPage={false} />
-      </div>
+function safeRedirectPath(value: string | string[] | undefined): string {
+  const path = Array.isArray(value) ? value[0] : value;
+  return path?.startsWith("/") && !path.startsWith("//") ? path : "/admin/write";
+}
 
-      <style jsx>{`
-        .sign-in-container :global(a[href*="sign-up"]) {
-          display: none !important;
-        }
-        .sign-in-container :global(*:has(> a[href*="sign-up"])) {
-          display: none !important;
-        }
-      `}</style>
-    </div>
-  );
+export default async function SignInPage({ searchParams }: SignInPageProps) {
+  const params = await searchParams;
+  return <FirebaseSignIn after={safeRedirectPath(params.after)} />;
 }

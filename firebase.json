@@ -1,10 +1,26 @@
 {
+  "auth": {
+    "providers": {
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "Byungskerlog",
+        "supportEmail": "extreme0728@gmail.com",
+        "authorizedRedirectUris": [
+          "https://byungskerlog-staging--byungskerlog-sql-connect-poc.asia-east1.hosted.app",
+          "http://localhost:3002"
+        ]
+      }
+    }
+  },
   "firestore": {
     "rules": "lib/firebase-firestore-poc/firestore.rules",
     "indexes": "lib/firebase-firestore-poc/firestore.indexes.json",
     "edition": "standard"
   },
   "emulators": {
+    "auth": {
+      "host": "127.0.0.1",
+      "port": 9099
+    },
     "apphosting": {
       "port": 5002,
       "rootDirectory": ".",

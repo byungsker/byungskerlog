@@ -24,7 +24,6 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { useUser } from "@stackframe/stack";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Textarea";
@@ -39,7 +38,6 @@ import { optimizeImage } from "@/lib/image-optimizer";
 import { generateExcerpt } from "@/lib/excerpt";
 
 export default function LegacyWritePage() {
-  useUser({ or: "redirect" });
   const router = useRouter();
   const searchParams = useSearchParams();
   const textareaRef = useRef<HTMLTextAreaElement>(null);

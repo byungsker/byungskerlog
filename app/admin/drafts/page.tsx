@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { useUser } from "@stackframe/stack";
 import { Button } from "@/components/ui/Button";
 import { ArrowLeft, Pencil, Trash2, Plus } from "lucide-react";
 import {
@@ -21,7 +20,6 @@ import { useDeleteDraft } from "@/hooks/useDraftMutations";
 import type { Draft } from "@/lib/types/post";
 
 export default function AdminDraftsPage() {
-  useUser({ or: "redirect" });
   const router = useRouter();
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [draftToDelete, setDraftToDelete] = useState<Draft | null>(null);

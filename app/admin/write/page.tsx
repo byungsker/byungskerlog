@@ -4,7 +4,6 @@ import { useState, useRef, useEffect, useCallback } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { useUser } from "@stackframe/stack";
 import { Input } from "@/components/ui/Input";
 import { PublishModal } from "@/components/modals/PublishModal";
 
@@ -42,7 +41,6 @@ import { useSnippets } from "@/hooks/useSnippets";
 const lowlight = createLowlight(common);
 
 export default function WritePage() {
-  useUser({ or: "redirect" });
   const router = useRouter();
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();

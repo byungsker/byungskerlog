@@ -3,7 +3,6 @@
 import { useState, useMemo, useCallback, useRef, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { toast } from "sonner";
-import { useUser } from "@stackframe/stack";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/Select";
@@ -28,8 +27,6 @@ import {
   ExternalLink,
   FileText,
   Brain,
-  Download,
-  Loader2,
   CalendarDays,
 } from "lucide-react";
 
@@ -96,7 +93,6 @@ const ThreadsIcon = ({ className }: { className?: string }) => (
 );
 
 export default function AdminPostsPage() {
-  useUser({ or: "redirect" });
   const router = useRouter();
   const searchParams = useSearchParams();
   const tabFromUrl = searchParams.get("tab");

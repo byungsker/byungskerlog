@@ -1,53 +1,40 @@
-import { stackServerApp } from "@/stack/server";
+import { cookies } from "next/headers";
+import { getAdminAuth } from "@/lib/firebase/admin";
 import { isAdminEmail } from "@/lib/auth-allowlist";
 
-interface AuthorizedUser {
+export const FIREBASE_SESSION_COOKIE = "byungskerlog_session";
+export const FIREBASE_SESSION_DURATION_MS = 5 * 24 * 60 * 60 * 1000;
+
+export interface AuthenticatedUser {
   id: string;
-  primaryEmail?: string | null;
+  primaryEmail: string | null;
   primaryEmailVerified: boolean;
 }
 
-export async function getAuthUser() {
-  if (!stackServerApp) {
-    return null;
-  }
+function toAuthenticatedUser(decoded: { uid: string; email?: string; email_verified?: boolean }): AuthenticatedUser {
+  return {
+    id: decoded.uid,
+    primaryEmail: decoded.email ?? null,
+    primaryEmailVerified: decoded.email_verified === true,
+  };
+}
+
+export async function getAuthUserFromSession(sessionCookie?: string | null): Promise<AuthenticatedUser | null> {
+  if (!sessionCookie) return null;
+
   try {
-    return await stackServerApp.getUser();
+    const decoded = await getAdminAuth().verifySessionCookie(sessionCookie, true);
+    return toAuthenticatedUser(decoded);
   } catch {
     return null;
   }
 }
 
-export function isAdminUser(userId: string): boolean {
-  const adminUserIds =
-    process.env.ADMIN_USER_IDS?.split(",")
-      .map((id) => id.trim())
-      .filter(Boolean) || [];
-  return adminUserIds.includes(userId);
+export async function getAuthUser(): Promise<AuthenticatedUser | null> {
+  const cookieStore = await cookies();
+  return getAuthUserFromSession(cookieStore.get(FIREBASE_SESSION_COOKIE)?.value);
 }
 
-export function isAuthorizedAdmin(user: AuthorizedUser): boolean {
-  const adminUserIds =
-    process.env.ADMIN_USER_IDS?.split(",")
-      .map((id) => id.trim())
-      .filter(Boolean) || [];
-
-  // Keep the configured immutable IDs authoritative when present. Preview
-  // deployments may omit this optional variable, so use the same verified
-  // Stack Auth email allowlist that controls the administrator UI as a
-  // compatibility fallback instead of signing an administrator out.
-  return adminUserIds.length > 0
-    ? adminUserIds.includes(user.id)
-    : user.primaryEmailVerified === true && isAdminEmail(user.primaryEmail);
-}
-
-export async function getAuthUserWithAdminCheck() {
-  const user = await getAuthUser();
-  if (!user) {
-    return { user: null, isAdmin: false };
-  }
-  return {
-    user,
-    isAdmin: isAuthorizedAdmin(user),
-  };
+export function isAuthorizedAdmin(user: AuthenticatedUser): boolean {
+  return user.primaryEmailVerified && isAdminEmail(user.primaryEmail);
 }

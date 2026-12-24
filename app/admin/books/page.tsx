@@ -3,7 +3,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { useUser } from "@stackframe/stack";
 import { Button } from "@/components/ui/Button";
 import { ArrowLeft, Plus, Pencil, Trash2, BookOpen } from "lucide-react";
 import {
@@ -33,7 +32,6 @@ interface Book {
 }
 
 export default function AdminBooksPage() {
-  useUser({ or: "redirect" });
   const router = useRouter();
 
   const [books, setBooks] = useState<Book[]>([]);

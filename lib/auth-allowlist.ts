@@ -8,9 +8,13 @@ function normalizeEmail(email: string | null | undefined): string | null {
   return normalized || null;
 }
 
-export function isAuthorizedMember(user: { primaryEmail?: string | null }): boolean {
+export function isAuthorizedMember(user: { primaryEmail?: string | null; primaryEmailVerified?: boolean }): boolean {
   const email = normalizeEmail(user.primaryEmail);
-  return email !== null && AUTHORIZED_MEMBER_EMAILS.includes(email as (typeof AUTHORIZED_MEMBER_EMAILS)[number]);
+  return (
+    user.primaryEmailVerified === true &&
+    email !== null &&
+    AUTHORIZED_MEMBER_EMAILS.includes(email as (typeof AUTHORIZED_MEMBER_EMAILS)[number])
+  );
 }
 
 export function isAdminEmail(email: string | null | undefined): boolean {

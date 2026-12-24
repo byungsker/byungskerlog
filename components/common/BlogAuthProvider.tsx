@@ -1,9 +1,7 @@
 "use client";
 
-import { Suspense, useEffect, useState, useSyncExternalStore, type PropsWithChildren } from "react";
-import { useUser } from "@stackframe/stack";
-import { BlogUserContext, type BlogUser } from "@/lib/client-auth";
-import { stackClientApp } from "@/stack/client";
+import { useCallback, useEffect, useState, useSyncExternalStore, type PropsWithChildren } from "react";
+import { BlogUserContext, clearFirebaseSession, type BlogUser } from "@/lib/client-auth";
 
 const subscribe = () => () => {};
 
@@ -11,33 +9,44 @@ function useHydrated() {
   return useSyncExternalStore(subscribe, () => true, () => false);
 }
 
-export function StackClientContent({ children }: PropsWithChildren) {
+export function FirebaseClientContent({ children }: PropsWithChildren) {
   const hydrated = useHydrated();
-  return stackClientApp && hydrated ? children : null;
+  return hydrated ? children : null;
 }
 
-function SyncStackUser({ onChange }: { onChange: (user: BlogUser) => void }) {
-  const user = useUser();
+export function BlogAuthProvider({ children }: PropsWithChildren) {
+  const [user, setUser] = useState<BlogUser | null>();
+
+  const signOut = useCallback(async () => {
+    try {
+      await clearFirebaseSession();
+    } finally {
+      setUser(null);
+    }
+  }, []);
 
   useEffect(() => {
-    onChange(user);
-  }, [onChange, user]);
+    let active = true;
+    fetch("/api/auth/session", { cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) {
+          if (active) setUser(null);
+          return;
+        }
 
-  return null;
-}
+        const data = (await response.json()) as {
+          user: { id: string; primaryEmail: string | null; primaryEmailVerified: boolean };
+        };
+        if (active) setUser({ ...data.user, signOut });
+      })
+      .catch(() => {
+        if (active) setUser(null);
+      });
 
-export function BlogAuthProvider({ enabled, children }: PropsWithChildren<{ enabled: boolean }>) {
-  const [user, setUser] = useState<BlogUser>();
-  const hydrated = useHydrated();
+    return () => {
+      active = false;
+    };
+  }, [signOut]);
 
-  return (
-    <BlogUserContext.Provider value={enabled ? user : null}>
-      {children}
-      {enabled && hydrated && (
-        <Suspense fallback={null}>
-          <SyncStackUser onChange={setUser} />
-        </Suspense>
-      )}
-    </BlogUserContext.Provider>
-  );
+  return <BlogUserContext.Provider value={user}>{children}</BlogUserContext.Provider>;
 }

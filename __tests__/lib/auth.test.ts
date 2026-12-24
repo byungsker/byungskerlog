@@ -1,53 +1,59 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/stack/server", () => ({ stackServerApp: null }));
+const { mockGetAdminAuth, mockCookies } = vi.hoisted(() => ({
+  mockGetAdminAuth: vi.fn(),
+  mockCookies: vi.fn(),
+}));
 
-import { isAuthorizedAdmin } from "@/lib/auth";
+vi.mock("next/headers", () => ({ cookies: mockCookies }));
+vi.mock("@/lib/firebase/admin", () => ({ getAdminAuth: mockGetAdminAuth }));
 
-describe("관리자 권한 판별", () => {
-  afterEach(() => {
-    vi.unstubAllEnvs();
+import { FIREBASE_SESSION_COOKIE, getAuthUser, getAuthUserFromSession, isAuthorizedAdmin } from "@/lib/auth";
+
+describe("Firebase session 인증과 관리자 권한", () => {
+  const mockVerifySessionCookie = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetAdminAuth.mockReturnValue({ verifySessionCookie: mockVerifySessionCookie });
+    mockCookies.mockResolvedValue({ get: vi.fn().mockReturnValue({ value: "signed-session" }) });
   });
 
-  it("서버가 관리하는 불변 사용자 ID만 허용한다", () => {
-    vi.stubEnv("ADMIN_USER_IDS", "admin-user-id, other-admin-id");
+  it("session cookie를 revocation 확인과 함께 검증하고 app user 형식으로 반환한다", async () => {
+    mockVerifySessionCookie.mockResolvedValue({
+      uid: "firebase-user-id",
+      email: "ADMIN@BYUNGSKERLOG.COM",
+      email_verified: true,
+    });
 
-    expect(isAuthorizedAdmin({ id: "admin-user-id", primaryEmailVerified: false })).toBe(true);
+    await expect(getAuthUser()).resolves.toEqual({
+      id: "firebase-user-id",
+      primaryEmail: "ADMIN@BYUNGSKERLOG.COM",
+      primaryEmailVerified: true,
+    });
+    expect(mockCookies).toHaveBeenCalledOnce();
+    expect(mockVerifySessionCookie).toHaveBeenCalledWith("signed-session", true);
+    expect(FIREBASE_SESSION_COOKIE).toBe("byungskerlog_session");
   });
 
-  it("관리자 ID 환경설정이 있으면 관리자 이메일만으로 우회할 수 없다", () => {
-    vi.stubEnv("ADMIN_USER_IDS", "admin-user-id");
-    const attacker = {
-      id: "attacker-id",
-      primaryEmail: "admin@byungskerlog.com",
-      primaryEmailVerified: false,
-    };
+  it("session이 없거나 revoked/invalid이면 비로그인으로 처리한다", async () => {
+    mockCookies.mockResolvedValue({ get: vi.fn().mockReturnValue(undefined) });
+    await expect(getAuthUser()).resolves.toBeNull();
+    expect(mockVerifySessionCookie).not.toHaveBeenCalled();
 
-    expect(isAuthorizedAdmin(attacker)).toBe(false);
+    mockVerifySessionCookie.mockRejectedValue(new Error("revoked"));
+    await expect(getAuthUserFromSession("invalid-session")).resolves.toBeNull();
   });
 
-  it("관리자 ID 환경설정이 없는 프리뷰에서는 검증된 허용 관리자 이메일을 사용한다", () => {
-    vi.stubEnv("ADMIN_USER_IDS", "");
-
+  it("검증된 allowlist 관리자만 관리자 권한을 가진다", () => {
     expect(
-      isAuthorizedAdmin({
-        id: "admin-user-id",
-        primaryEmail: "ADMIN@BYUNGSKERLOG.COM",
-        primaryEmailVerified: true,
-      })
+      isAuthorizedAdmin({ id: "firebase-admin", primaryEmail: "EXTREME0728@GMAIL.COM", primaryEmailVerified: true })
     ).toBe(true);
     expect(
-      isAuthorizedAdmin({
-        id: "unverified-admin-id",
-        primaryEmail: "admin@byungskerlog.com",
-        primaryEmailVerified: false,
-      })
+      isAuthorizedAdmin({ id: "other-id", primaryEmail: "extreme0728@gmail.com", primaryEmailVerified: false })
     ).toBe(false);
     expect(
-      isAuthorizedAdmin({ id: "member-id", primaryEmail: "tester@byungskerlog.com", primaryEmailVerified: true })
-    ).toBe(false);
-    expect(
-      isAuthorizedAdmin({ id: "unknown-id", primaryEmail: "unknown@example.com", primaryEmailVerified: true })
+      isAuthorizedAdmin({ id: "other-id", primaryEmail: "unknown@example.com", primaryEmailVerified: true })
     ).toBe(false);
   });
 });

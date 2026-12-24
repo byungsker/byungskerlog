@@ -30,7 +30,8 @@
 
 | 기술 | 용도 |
 |------|------|
-| **Stack Auth** (@stackframe/stack) | 인증 시스템. 미들웨어로 `/admin/*` 라우트 보호 |
+| **Firebase Authentication** | Google sign-in, ID token 검증, `httpOnly` session cookie 발급 |
+| **Firebase Admin SDK** | session cookie 검증과 관리자 API 권한 확인 |
 
 ---
 
@@ -186,8 +187,8 @@
         │            │            │                │
         ▼            ▼            ▼                ▼
 ┌─────────────┐ ┌─────────────┐ ┌─────────────┐ ┌─────────────┐
-│ Stack Auth  │ │    Neon     │ │   Vercel    │ │   Giscus    │
-│   Cloud     │ │ PostgreSQL  │ │    Blob     │ │  (GitHub)   │
+│ Firebase    │ │    Neon     │ │   Vercel    │ │   Giscus    │
+│    Auth     │ │ PostgreSQL  │ │    Blob     │ │  (GitHub)   │
 └─────────────┘ └─────────────┘ └─────────────┘ └─────────────┘
 ```
 

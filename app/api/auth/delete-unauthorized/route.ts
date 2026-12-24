@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAuthUser } from "@/lib/auth";
 import { isAuthorizedMember } from "@/lib/auth-allowlist";
+import { getAdminAuth } from "@/lib/firebase/admin";
 
 export async function POST() {
   try {
@@ -14,7 +15,7 @@ export async function POST() {
       return NextResponse.json({ error: "User is authorized" }, { status: 400 });
     }
 
-    await user.delete();
+    await getAdminAuth().deleteUser(user.id);
 
     return NextResponse.json({ success: true, message: "User deleted" });
   } catch (error) {

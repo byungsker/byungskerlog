@@ -1,6 +1,4 @@
 import type { Metadata } from "next";
-import { StackProvider, StackTheme } from "@stackframe/stack";
-import { stackClientApp } from "../stack/client";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -148,7 +146,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   const site = (
-    <BlogAuthProvider enabled={Boolean(stackClientApp)}>
+    <BlogAuthProvider>
       <ThemeProvider>
         <Providers>
           <div className="relative flex min-h-screen flex-col">
@@ -168,11 +166,7 @@ export default function RootLayout({
       <body className={cn("min-h-screen bg-background font-sans antialiased", geistSans.variable, geistMono.variable)}>
         <GoogleAnalytics />
         <StructuredData type="blog" />
-        {stackClientApp ? (
-          <StackProvider app={stackClientApp}>
-            <StackTheme>{site}</StackTheme>
-          </StackProvider>
-        ) : site}
+        {site}
       </body>
     </html>
   );

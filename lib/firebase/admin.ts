@@ -1,9 +1,11 @@
 import { applicationDefault, cert, getApps, initializeApp, type App } from "firebase-admin/app";
+import { getAuth, type Auth } from "firebase-admin/auth";
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 
 const APP_NAME = "byungskerlog-firestore";
 
 let firestore: Firestore | undefined;
+let auth: Auth | undefined;
 
 function getFirebaseProjectId(): string {
   const projectId = process.env.FIREBASE_PROJECT_ID ?? process.env.GCLOUD_PROJECT ?? process.env.GOOGLE_CLOUD_PROJECT;
@@ -67,4 +69,9 @@ export function isFirestoreContentSyncEnabled(): boolean {
 export function getAdminFirestore(): Firestore {
   if (!firestore) firestore = getFirestore(getOrCreateAdminApp());
   return firestore;
+}
+
+export function getAdminAuth(): Auth {
+  if (!auth) auth = getAuth(getOrCreateAdminApp());
+  return auth;
 }
