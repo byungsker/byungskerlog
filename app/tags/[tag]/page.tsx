@@ -8,6 +8,8 @@ import type { Metadata } from "next";
 import { getPublicPostSlugFilter } from "@/lib/public-post-policy";
 import { isPostIndexable } from "@/lib/content-policy";
 import { siteTitle, siteUrl } from "@/lib/site-config";
+import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getFirestoreTagPageData } from "@/lib/firebase/firestore-content";
 
 export const revalidate = 3600;
 export const dynamicParams = true; // 빌드에 없는 tag도 ISR로 처리
@@ -20,25 +22,31 @@ export async function generateStaticParams() {
 export async function generateMetadata({ params }: { params: Promise<{ tag: string }> }): Promise<Metadata> {
   const { tag } = await params;
   const decodedTag = decodeURIComponent(tag);
-
-  const tagData = await prisma.tag.findUnique({
-    where: { name: decodedTag },
-    include: {
-      posts: {
-        where: { published: true, slug: getPublicPostSlugFilter() },
-        select: {
-          content: true,
-          type: true,
+  let indexablePostCount: number;
+  if (isFirestoreContentBackendEnabled()) {
+    const tagData = await getFirestoreTagPageData(getAdminFirestore(), decodedTag);
+    if (!tagData) notFound();
+    indexablePostCount = tagData.indexablePostCount;
+  } else {
+    const tagData = await prisma.tag.findUnique({
+      where: { name: decodedTag },
+      include: {
+        posts: {
+          where: { published: true, slug: getPublicPostSlugFilter() },
+          select: {
+            content: true,
+            type: true,
+          },
         },
       },
-    },
-  });
+    });
 
-  if (!tagData) {
-    notFound();
+    if (!tagData) {
+      notFound();
+    }
+
+    indexablePostCount = tagData.posts.filter((post) => isPostIndexable(post.type, post.content)).length;
   }
-
-  const indexablePostCount = tagData.posts.filter((post) => isPostIndexable(post.type, post.content)).length;
   const title = `${decodedTag} | 태그`;
   const socialTitle = siteTitle(title);
   const description = `"${decodedTag}" 태그가 붙은 ${indexablePostCount}개의 포스트를 확인하세요. 병스커의 기술 블로그에서 관련 글을 탐색해보세요.`;
@@ -69,6 +77,11 @@ export async function generateMetadata({ params }: { params: Promise<{ tag: stri
 
 async function getPostsByTag(tagName: string) {
   try {
+    if (isFirestoreContentBackendEnabled()) {
+      const tagData = await getFirestoreTagPageData(getAdminFirestore(), tagName);
+      return tagData?.posts ?? [];
+    }
+
     const posts = await prisma.post.findMany({
       where: {
         published: true,

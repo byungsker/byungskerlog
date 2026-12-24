@@ -2,9 +2,15 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getPublicPostSlugFilter } from "@/lib/public-post-policy";
 import { isPostIndexable } from "@/lib/content-policy";
+import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getFirestorePublicTagList } from "@/lib/firebase/firestore-content";
 
 export async function GET() {
   try {
+    if (isFirestoreContentBackendEnabled()) {
+      return NextResponse.json(await getFirestorePublicTagList(getAdminFirestore()));
+    }
+
     const tags = await prisma.tag.findMany({
       select: {
         id: true,

@@ -3,10 +3,12 @@ import { Timestamp, type DocumentData, type Firestore, type QueryDocumentSnapsho
 import {
   getFirestoreFeedPosts,
   getFirestoreIndexablePostCount,
+  getFirestorePublicTagList,
   getFirestorePublicPostArchivePage,
   getFirestorePublicSeriesList,
   getFirestoreSeriesBySlug,
   getFirestoreSitemapData,
+  getFirestoreTagPageData,
 } from "@/lib/firebase/firestore-content";
 
 type StoredDocument = { id: string; data: DocumentData };
@@ -19,6 +21,12 @@ interface MockQuery {
   startAfter(document: { id: string }): MockQuery;
   count(): { get(): Promise<{ data(): { count: number } }> };
   get(): Promise<{ docs: QueryDocumentSnapshot<DocumentData>[] }>;
+}
+
+interface MockFilter {
+  field: string;
+  operator: string;
+  value: unknown;
 }
 
 function makeSnapshotDocument(document: StoredDocument): QueryDocumentSnapshot<DocumentData> {
@@ -35,14 +43,14 @@ function makeSnapshotDocument(document: StoredDocument): QueryDocumentSnapshot<D
 function makeFirestore(documents: Record<string, StoredDocument[]>): Firestore {
   const makeQuery = (
     collectionName: string,
-    filters: Array<{ field: string; value: unknown }> = [],
+    filters: MockFilter[] = [],
     orderBy?: { field: string; direction: "asc" | "desc" },
     cursorId?: string,
     limit = Number.POSITIVE_INFINITY
   ): MockQuery => {
     const query = {
       where(field: string, _operator: string, value: unknown) {
-        return makeQuery(collectionName, [...filters, { field, value }], orderBy, cursorId, limit);
+        return makeQuery(collectionName, [...filters, { field, operator: _operator, value }], orderBy, cursorId, limit);
       },
       orderBy(field: string, direction: "asc" | "desc") {
         return makeQuery(collectionName, filters, { field, direction }, cursorId, limit);
@@ -61,7 +69,7 @@ function makeFirestore(documents: Record<string, StoredDocument[]>): Firestore {
           get: async () => ({
             data: () => ({
               count: (documents[collectionName] ?? []).filter((document) =>
-                filters.every((filter) => document.data[filter.field] === filter.value)
+                filters.every((filter) => matchesFilter(document, filter))
               ).length,
             }),
           }),
@@ -69,7 +77,7 @@ function makeFirestore(documents: Record<string, StoredDocument[]>): Firestore {
       },
       async get() {
         let matches = (documents[collectionName] ?? []).filter((document) =>
-          filters.every((filter) => document.data[filter.field] === filter.value)
+          filters.every((filter) => matchesFilter(document, filter))
         );
         if (orderBy) {
           const { field, direction } = orderBy;
@@ -109,6 +117,13 @@ function makeFirestore(documents: Record<string, StoredDocument[]>): Firestore {
   } as unknown as Firestore;
 }
 
+function matchesFilter(document: StoredDocument, filter: MockFilter): boolean {
+  if (filter.operator === "array-contains") {
+    return Array.isArray(document.data[filter.field]) && document.data[filter.field].includes(filter.value);
+  }
+  return document.data[filter.field] === filter.value;
+}
+
 const createdAt = Timestamp.fromDate(new Date("2024-01-01T00:00:00.000Z"));
 const updatedAt = Timestamp.fromDate(new Date("2024-02-01T00:00:00.000Z"));
 
@@ -138,7 +153,7 @@ function makePost(
   };
 }
 
-describe("Firestore series public reads", () => {
+describe("Firestore public reads", () => {
   const series = makeSeries("series-1", "react-series");
   const posts = [
     makePost("published-post", { slug: "react-basics", seriesId: "series-1", published: true }),
@@ -306,5 +321,74 @@ describe("Firestore series public reads", () => {
     });
 
     await expect(getFirestoreIndexablePostCount(db, "LONG")).resolves.toBe(1);
+  });
+
+  it("tag list counts only public indexable posts and returns visible tags", async () => {
+    const tagDocuments = [
+      { id: "tag-1", data: { name: "Firebase", slug: "firebase", updatedAt } },
+      { id: "tag-2", data: { name: "Thin", slug: "thin", updatedAt } },
+    ];
+    const tagPosts = [
+      makePost("tag-long", {
+        slug: "tag-long",
+        seriesId: "series-1",
+        published: true,
+        tagIds: ["tag-1"],
+      }),
+      makePost("tag-short", {
+        slug: "tag-short",
+        seriesId: "series-1",
+        published: true,
+        type: "SHORT",
+        content: "가".repeat(300),
+        tagIds: ["tag-1"],
+      }),
+      makePost("tag-thin", {
+        slug: "tag-thin",
+        seriesId: "series-1",
+        published: true,
+        type: "SHORT",
+        content: "가".repeat(299),
+        tagIds: ["tag-1", "tag-2"],
+      }),
+      makePost("tag-suppressed", {
+        slug: "웹앱에서-스플래시-스크린-만들기",
+        seriesId: "series-1",
+        published: true,
+        tagIds: ["tag-1"],
+      }),
+    ];
+
+    const result = await getFirestorePublicTagList(makeFirestore({ tags: tagDocuments, posts: tagPosts }));
+
+    expect(result).toEqual([{ id: "tag-1", slug: "firebase", tag: "Firebase", count: 2 }]);
+  });
+
+  it("tag detail returns published public posts and indexable count", async () => {
+    const db = makeFirestore({
+      tags: [{ id: "tag-1", data: { id: "tag-1", name: "Firebase", slug: "firebase", updatedAt } }],
+      posts: [
+        makePost("tag-long", {
+          slug: "tag-long",
+          seriesId: "series-1",
+          published: true,
+          tagIds: ["tag-1"],
+          createdAt: Timestamp.fromDate(new Date("2024-01-02T00:00:00.000Z")),
+        }),
+        makePost("tag-draft", { slug: "tag-draft", seriesId: "series-1", published: false, tagIds: ["tag-1"] }),
+        makePost("tag-suppressed", {
+          slug: "웹앱에서-스플래시-스크린-만들기",
+          seriesId: "series-1",
+          published: true,
+          tagIds: ["tag-1"],
+        }),
+      ],
+    });
+
+    const result = await getFirestoreTagPageData(db, "Firebase");
+
+    expect(result).toMatchObject({ id: "tag-1", name: "Firebase", slug: "firebase", indexablePostCount: 1 });
+    expect(result?.posts.map((post) => post.slug)).toEqual(["tag-long"]);
+    expect(result?.posts[0].tags).toEqual(["Firebase"]);
   });
 });

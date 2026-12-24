@@ -97,6 +97,32 @@ export interface FirestorePostArchiveItem {
   series: { id: string; name: string; slug: string } | null;
 }
 
+export interface FirestoreTagListItem {
+  id: string;
+  slug: string;
+  tag: string;
+  count: number;
+}
+
+export interface FirestoreTagPagePost {
+  id: string;
+  title: string;
+  slug: string;
+  excerpt: string | null;
+  content: string;
+  type: "LONG" | "SHORT";
+  createdAt: Date;
+  tags: string[];
+}
+
+export interface FirestoreTagPageData {
+  id: string;
+  name: string;
+  slug: string;
+  indexablePostCount: number;
+  posts: FirestoreTagPagePost[];
+}
+
 export interface FirestoreSeriesPost {
   slug: string;
   title: string;
@@ -495,6 +521,99 @@ export async function getFirestoreIndexablePostCount(db: Firestore, type: "LONG"
       typeof document.get("content") === "string" &&
       isPostIndexable(type, String(document.get("content")))
   ).length;
+}
+
+export async function getFirestorePublicTagList(db: Firestore): Promise<FirestoreTagListItem[]> {
+  const [tagSnapshot, postSnapshot] = await Promise.all([
+    db.collection("tags").select("name", "slug").get(),
+    db.collection("posts").where("published", "==", true).select("slug", "content", "type", "tagIds").get(),
+  ]);
+  const publicPosts = postSnapshot.docs.filter((document) => {
+    const source = document.data();
+    return (
+      isPublicPostSlug(String(source.slug)) &&
+      (source.type === "LONG" || source.type === "SHORT") &&
+      typeof source.content === "string"
+    );
+  });
+
+  const tags = tagSnapshot.docs.map((document) => {
+    const source = document.data();
+    if (typeof source.name !== "string" || typeof source.slug !== "string") {
+      throw new Error("Firestore Tag has invalid name or slug fields.");
+    }
+    const relatedPosts = publicPosts.filter(
+      (post) => Array.isArray(post.get("tagIds")) && (post.get("tagIds") as unknown[]).includes(document.id)
+    );
+    const indexableCount = relatedPosts.filter((post) =>
+      isPostIndexable(post.get("type") as "LONG" | "SHORT", String(post.get("content")))
+    ).length;
+
+    return {
+      id: document.id,
+      slug: source.slug,
+      tag: source.name,
+      count: indexableCount,
+      totalCount: relatedPosts.length,
+    };
+  });
+
+  return tags
+    .filter((tag) => tag.count > 0)
+    .sort((left, right) => right.totalCount - left.totalCount)
+    .map((tag) => ({ id: tag.id, slug: tag.slug, tag: tag.tag, count: tag.count }));
+}
+
+export async function getFirestoreTagPageData(db: Firestore, tagName: string): Promise<FirestoreTagPageData | null> {
+  const tagSnapshot = await db.collection("tags").where("name", "==", tagName).limit(1).get();
+  const tagDocument = tagSnapshot.docs[0];
+  if (!tagDocument) return null;
+
+  const tagData = tagDocument.data();
+  if (typeof tagData.name !== "string" || typeof tagData.slug !== "string") {
+    throw new Error("Firestore Tag has invalid name or slug fields.");
+  }
+
+  const postsSnapshot = await db
+    .collection("posts")
+    .where("published", "==", true)
+    .where("tagIds", "array-contains", tagDocument.id)
+    .orderBy("createdAt", "desc")
+    .get();
+  const postDocuments = postsSnapshot.docs.filter((document) => isPublicPostSlug(String(document.get("slug"))));
+  const posts = await Promise.all(
+    postDocuments.map(async (document) => {
+      const source = document.data();
+      if (typeof source.slug !== "string" || typeof source.title !== "string" || typeof source.content !== "string") {
+        throw new Error("Firestore Post has invalid tag page fields.");
+      }
+      if (source.type !== "LONG" && source.type !== "SHORT") {
+        throw new Error("Firestore Post has an invalid type field.");
+      }
+      const tagIds = Array.isArray(source.tagIds)
+        ? source.tagIds.filter((tagId): tagId is string => typeof tagId === "string")
+        : [];
+      const tags = await getTagNames(db, tagIds);
+      return {
+        id: document.id,
+        title: source.title,
+        slug: source.slug,
+        excerpt: typeof source.excerpt === "string" ? source.excerpt : null,
+        content: source.content,
+        type: source.type,
+        createdAt: toDate(source.createdAt, "createdAt"),
+        tags: tags.map((tag) => tag.name),
+      };
+    })
+  );
+
+  return {
+    id: tagDocument.id,
+    name: tagData.name,
+    slug: tagData.slug,
+    indexablePostCount: posts.filter((post) => isPostIndexable(post.type, post.content)).length,
+    posts,
+  };
 }
 
 export async function getFirestorePostBySlug(
