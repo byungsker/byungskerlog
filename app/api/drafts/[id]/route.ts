@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAuthUser } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api/errors";
+import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { deleteFirestoreDraft, getFirestoreDraft, updateFirestoreDraft } from "@/lib/firebase/firestore-admin-content";
 
 function generateTagSlug(tagName: string): string {
   return (
@@ -45,6 +47,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
     const { id } = await params;
 
+    if (isFirestoreContentBackendEnabled()) {
+      const draft = await getFirestoreDraft(getAdminFirestore(), id);
+      if (!draft) throw ApiError.notFound("Draft");
+      if (draft.authorId !== user.id) throw ApiError.forbidden();
+      return NextResponse.json(draft);
+    }
+
     const draft = await prisma.draft.findUnique({
       where: { id },
     });
@@ -73,6 +82,20 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     const { id } = await params;
     const body = await request.json();
     const { title, content, tags } = body;
+
+    if (isFirestoreContentBackendEnabled()) {
+      const existingDraft = await getFirestoreDraft(getAdminFirestore(), id);
+      if (!existingDraft) throw ApiError.notFound("Draft");
+      if (existingDraft.authorId !== user.id) throw ApiError.forbidden();
+
+      const draft = await updateFirestoreDraft(getAdminFirestore(), id, {
+        ...(title !== undefined && { title }),
+        ...(content !== undefined && { content }),
+        ...(tags !== undefined && { tags }),
+      });
+      if (!draft) throw ApiError.notFound("Draft");
+      return NextResponse.json(draft);
+    }
 
     const existingDraft = await prisma.draft.findUnique({
       where: { id },
@@ -111,6 +134,15 @@ export async function DELETE(request: Request, { params }: { params: Promise<{ i
     }
 
     const { id } = await params;
+
+    if (isFirestoreContentBackendEnabled()) {
+      const existingDraft = await getFirestoreDraft(getAdminFirestore(), id);
+      if (!existingDraft) throw ApiError.notFound("Draft");
+      if (existingDraft.authorId !== user.id) throw ApiError.forbidden();
+      const deleted = await deleteFirestoreDraft(getAdminFirestore(), id);
+      if (!deleted) throw ApiError.notFound("Draft");
+      return NextResponse.json({ success: true });
+    }
 
     const existingDraft = await prisma.draft.findUnique({
       where: { id },

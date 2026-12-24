@@ -2,9 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import { Timestamp, type Firestore } from "firebase-admin/firestore";
 import {
   createFirestoreCustomSnippet,
+  createFirestoreDraft,
   deleteFirestoreCustomSnippet,
+  deleteFirestoreDraft,
+  getFirestoreDraft,
   getFirestoreCustomSnippets,
   updateFirestoreCustomSnippet,
+  updateFirestoreDraft,
 } from "@/lib/firebase/firestore-admin-content";
 
 describe("Firestore admin content", () => {
@@ -88,5 +92,65 @@ describe("Firestore admin content", () => {
     expect(reference.set).toHaveBeenCalledWith(updated);
     expect(deleted).toBe(false);
     expect(missingReference.delete).not.toHaveBeenCalled();
+  });
+
+  it("creates drafts with normalized tag links and tag unique keys", async () => {
+    const draftReference = { id: "draft-1", create: vi.fn() };
+    const tagReference = { id: "tag-1" };
+    const tagCollection = { get: vi.fn().mockResolvedValue({ docs: [] }), doc: vi.fn().mockReturnValue(tagReference) };
+    const transaction = {
+      get: vi.fn().mockResolvedValue({ exists: false }),
+      create: vi.fn(),
+    };
+    const firestore = {
+      collection: vi.fn((name: string) => (name === "tags" ? tagCollection : { doc: () => draftReference })),
+      doc: vi.fn((path: string) => ({ path })),
+      runTransaction: vi.fn(async (callback: (value: typeof transaction) => Promise<string>) => callback(transaction)),
+    } as unknown as Firestore;
+
+    const draft = await createFirestoreDraft(firestore, {
+      title: "초안",
+      content: "본문",
+      authorId: "author-1",
+      tags: ["React", "react"],
+    });
+
+    expect(draft).toMatchObject({ id: "draft-1", title: "초안", content: "본문", authorId: "author-1" });
+    expect(draftReference.create).toHaveBeenCalledWith(expect.objectContaining({ tagIds: ["tag-1"] }));
+    expect(transaction.create).toHaveBeenCalledTimes(3);
+    expect(transaction.create).toHaveBeenCalledWith(
+      tagReference,
+      expect.objectContaining({ name: "React", slug: "react" })
+    );
+  });
+
+  it("reads, updates, and deletes drafts while preserving omitted tag links", async () => {
+    const now = Timestamp.fromDate(new Date("2026-08-01T00:00:00.000Z"));
+    const current = {
+      id: "draft-1",
+      title: "기존 제목",
+      content: "본문",
+      authorId: "author-1",
+      createdAt: now,
+      updatedAt: now,
+      tagIds: ["tag-1"],
+    };
+    const reference = {
+      get: vi.fn().mockResolvedValue({ exists: true, data: () => current }),
+      set: vi.fn(),
+      delete: vi.fn(),
+    };
+    const firestore = { doc: vi.fn().mockReturnValue(reference) } as unknown as Firestore;
+
+    const existing = await getFirestoreDraft(firestore, "draft-1");
+    const updated = await updateFirestoreDraft(firestore, "draft-1", { title: "새 제목" });
+    const deleted = await deleteFirestoreDraft(firestore, "draft-1");
+
+    expect(existing).toMatchObject({ id: "draft-1", title: "기존 제목", authorId: "author-1" });
+    expect(existing).not.toHaveProperty("tagIds");
+    expect(updated).toMatchObject({ title: "새 제목", content: "본문", authorId: "author-1" });
+    expect(reference.set).toHaveBeenCalledWith(expect.objectContaining({ tagIds: ["tag-1"] }));
+    expect(deleted).toBe(true);
+    expect(reference.delete).toHaveBeenCalledOnce();
   });
 });

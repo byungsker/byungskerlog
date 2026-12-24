@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAuthUser } from "@/lib/auth";
 import { ApiError, handleApiError } from "@/lib/api/errors";
+import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { createFirestoreDraft, getFirestoreDrafts } from "@/lib/firebase/firestore-admin-content";
 
 function generateTagSlug(tagName: string): string {
   return (
@@ -43,6 +45,10 @@ export async function GET() {
       throw ApiError.unauthorized();
     }
 
+    if (isFirestoreContentBackendEnabled()) {
+      return NextResponse.json(await getFirestoreDrafts(getAdminFirestore(), user.id));
+    }
+
     const drafts = await prisma.draft.findMany({
       where: { authorId: user.id },
       orderBy: { updatedAt: "desc" },
@@ -63,6 +69,17 @@ export async function POST(request: Request) {
 
     const body = await request.json();
     const { title, content, tags } = body;
+
+    if (isFirestoreContentBackendEnabled()) {
+      const draft = await createFirestoreDraft(getAdminFirestore(), {
+        title: title || "",
+        content: content || "",
+        authorId: user.id,
+        tags,
+      });
+      return NextResponse.json(draft, { status: 201 });
+    }
+
     const tagsPayload = await buildDraftTagsPayload(tags);
 
     const draft = await prisma.draft.create({
