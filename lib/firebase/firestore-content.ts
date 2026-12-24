@@ -1,0 +1,306 @@
+import type { Prisma } from "@prisma/client";
+import {
+  Timestamp,
+  type DocumentData,
+  type Firestore,
+  type Query,
+  type QueryDocumentSnapshot,
+} from "firebase-admin/firestore";
+import { isPublicPostSlug } from "@/lib/public-post-policy";
+
+export type PostDetailWithRelations = Prisma.PostGetPayload<{
+  include: {
+    series: true;
+    tags: { select: { name: true } };
+    linkedShortPost: { select: { slug: true; title: true } };
+    linkedLongPost: { select: { slug: true; title: true } };
+  };
+}>;
+
+export interface FirestoreSeriesPost {
+  slug: string;
+  title: string;
+  createdAt: Date;
+}
+
+export type FirestoreRelatedPost = FirestoreSeriesPost & {
+  excerpt: string | null;
+  tags: string[];
+};
+
+function toDate(value: unknown, field: string): Date {
+  if (value instanceof Timestamp) return value.toDate();
+  if (value instanceof Date) return value;
+  throw new Error(`Firestore Post has an invalid ${field} field.`);
+}
+
+function normalizeFirestoreValue(value: unknown): unknown {
+  if (value instanceof Timestamp) return value.toDate();
+  if (value instanceof Date) return value;
+  if (Array.isArray(value)) return value.map(normalizeFirestoreValue);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.entries(value).map(([key, nested]) => [key, normalizeFirestoreValue(nested)]));
+  }
+  return value;
+}
+
+async function findPostSnapshot(
+  db: Firestore,
+  slug: string,
+  options: { includeSubSlug?: boolean; type?: "LONG" | "SHORT" } = {}
+): Promise<QueryDocumentSnapshot<DocumentData> | null> {
+  const fields = options.includeSubSlug ? ["slug", "subSlug"] : ["slug"];
+  for (const field of fields) {
+    let query = db.collection("posts").where("published", "==", true).where(field, "==", slug);
+    if (options.type) query = query.where("type", "==", options.type);
+    const snapshot = await query.limit(1).get();
+    if (snapshot.docs[0]) return snapshot.docs[0];
+  }
+  return null;
+}
+
+async function getDocumentData(db: Firestore, path: string): Promise<DocumentData | null> {
+  const snapshot = await db.doc(path).get();
+  return snapshot.exists ? (normalizeFirestoreValue(snapshot.data()) as DocumentData) : null;
+}
+
+async function getTagNames(db: Firestore, tagIds: string[]): Promise<Array<{ name: string }>> {
+  const tags = await Promise.all(tagIds.map((tagId) => getDocumentData(db, `tags/${tagId}`)));
+  if (tags.some((tag) => !tag || typeof tag.name !== "string")) {
+    throw new Error("Firestore Post contains a missing Tag reference.");
+  }
+  return tags.map((tag) => ({ name: tag!.name as string }));
+}
+
+async function getPostDetail(
+  db: Firestore,
+  document: QueryDocumentSnapshot<DocumentData>
+): Promise<PostDetailWithRelations> {
+  const source = normalizeFirestoreValue(document.data()) as DocumentData;
+  const tagIds = Array.isArray(source.tagIds) ? (source.tagIds as string[]) : [];
+  const [series, tags, linkedShortPost, linkedLongSnapshot] = await Promise.all([
+    typeof source.seriesId === "string" ? getDocumentData(db, `series/${source.seriesId}`) : Promise.resolve(null),
+    getTagNames(db, tagIds),
+    typeof source.linkedShortPostId === "string"
+      ? getDocumentData(db, `posts/${source.linkedShortPostId}`)
+      : Promise.resolve(null),
+    db.collection("posts").where("linkedShortPostId", "==", document.id).limit(1).get(),
+  ]);
+  const linkedLongData = linkedLongSnapshot.docs[0]
+    ? (normalizeFirestoreValue(linkedLongSnapshot.docs[0].data()) as Record<string, unknown>)
+    : null;
+  const linkedShortData = linkedShortPost as Record<string, unknown> | null;
+  const post = Object.fromEntries(Object.entries(source).filter(([key]) => key !== "tagIds")) as DocumentData;
+
+  return {
+    ...post,
+    createdAt: toDate(post.createdAt, "createdAt"),
+    updatedAt: toDate(post.updatedAt, "updatedAt"),
+    series,
+    tags,
+    linkedShortPost:
+      linkedShortData && typeof linkedShortData.slug === "string" && typeof linkedShortData.title === "string"
+        ? { slug: linkedShortData.slug, title: linkedShortData.title }
+        : null,
+    linkedLongPost:
+      linkedLongData && typeof linkedLongData.slug === "string" && typeof linkedLongData.title === "string"
+        ? { slug: linkedLongData.slug, title: linkedLongData.title }
+        : null,
+  } as PostDetailWithRelations;
+}
+
+export async function getFirestorePostBySlug(
+  db: Firestore,
+  slug: string,
+  options: { includeSubSlug?: boolean; type?: "LONG" | "SHORT" } = {}
+): Promise<PostDetailWithRelations | null> {
+  const document = await findPostSnapshot(db, slug, options);
+  return document ? getPostDetail(db, document) : null;
+}
+
+export async function getFirestorePublishedPostRedirectTarget(
+  db: Firestore,
+  slug: string
+): Promise<{ slug: string; type: "LONG" | "SHORT" } | null> {
+  const document = await findPostSnapshot(db, slug, { includeSubSlug: true });
+  if (!document) return null;
+  const post = document.data();
+  return { slug: String(post.slug), type: post.type as "LONG" | "SHORT" };
+}
+
+export async function getFirestorePostOpenGraphData(
+  db: Firestore,
+  slug: string,
+  type: "LONG" | "SHORT"
+): Promise<{ title: string; thumbnail: string | null } | null> {
+  const document = await findPostSnapshot(db, slug, { includeSubSlug: true, type });
+  if (!document) return null;
+  const post = document.data();
+  return { title: String(post.title), thumbnail: typeof post.thumbnail === "string" ? post.thumbnail : null };
+}
+
+function toSeriesPost(document: QueryDocumentSnapshot<DocumentData>): FirestoreSeriesPost {
+  const post = document.data();
+  return {
+    slug: String(post.slug),
+    title: String(post.title),
+    createdAt: toDate(post.createdAt, "createdAt"),
+  };
+}
+
+export async function getFirestoreSeriesPosts(
+  db: Firestore,
+  seriesId: string | null,
+  filterByShortType = false
+): Promise<FirestoreSeriesPost[]> {
+  if (!seriesId) return [];
+  let query = db.collection("posts").where("published", "==", true).where("seriesId", "==", seriesId);
+  if (filterByShortType) query = query.where("type", "==", "SHORT");
+  const snapshot = await query.orderBy("createdAt", "asc").get();
+  return snapshot.docs.map(toSeriesPost).filter((post) => isPublicPostSlug(post.slug));
+}
+
+async function getAdjacentPost(
+  db: Firestore,
+  input: { createdAt: Date; direction: "before" | "after"; type?: "SHORT"; seriesId?: string | null }
+): Promise<{ slug: string; title: string } | null> {
+  const ascending = input.direction === "after";
+  let query: Query<DocumentData> = db.collection("posts").where("published", "==", true);
+  if (input.seriesId) query = query.where("seriesId", "==", input.seriesId);
+  if (input.type) query = query.where("type", "==", input.type);
+  query = query
+    .where("createdAt", ascending ? ">" : "<", input.createdAt)
+    .orderBy("createdAt", ascending ? "asc" : "desc")
+    .limit(20);
+
+  while (true) {
+    const snapshot = await query.get();
+    const publicPost = snapshot.docs.find((document) => isPublicPostSlug(String(document.get("slug"))));
+    if (publicPost) return { slug: String(publicPost.get("slug")), title: String(publicPost.get("title")) };
+    if (snapshot.docs.length < 20) return null;
+    query = query.startAfter(snapshot.docs[snapshot.docs.length - 1]);
+  }
+}
+
+export async function getFirestorePrevNextPosts(
+  db: Firestore,
+  createdAt: Date,
+  seriesId: string | null,
+  currentSlug: string,
+  filterByShortType: boolean
+): Promise<{ prevPost: { slug: string; title: string } | null; nextPost: { slug: string; title: string } | null }> {
+  if (seriesId) {
+    const seriesPosts = await getFirestoreSeriesPosts(db, seriesId, filterByShortType);
+    const currentIndex = seriesPosts.findIndex((post) => post.slug === currentSlug);
+    const [previousFallback, nextFallback] = await Promise.all([
+      currentIndex <= 0
+        ? getAdjacentPost(db, {
+            createdAt,
+            direction: "before",
+            ...(filterByShortType ? { type: "SHORT" as const } : {}),
+          })
+        : Promise.resolve(null),
+      currentIndex >= seriesPosts.length - 1 || currentIndex < 0
+        ? getAdjacentPost(db, {
+            createdAt,
+            direction: "after",
+            ...(filterByShortType ? { type: "SHORT" as const } : {}),
+          })
+        : Promise.resolve(null),
+    ]);
+    return {
+      prevPost: currentIndex > 0 ? seriesPosts[currentIndex - 1] : previousFallback,
+      nextPost:
+        currentIndex >= 0 && currentIndex < seriesPosts.length - 1 ? seriesPosts[currentIndex + 1] : nextFallback,
+    };
+  }
+
+  const [prevPost, nextPost] = await Promise.all([
+    getAdjacentPost(db, {
+      createdAt,
+      direction: "before",
+      ...(filterByShortType ? { type: "SHORT" as const } : {}),
+    }),
+    getAdjacentPost(db, {
+      createdAt,
+      direction: "after",
+      ...(filterByShortType ? { type: "SHORT" as const } : {}),
+    }),
+  ]);
+  return { prevPost, nextPost };
+}
+
+export async function getFirestoreRelatedPosts(
+  db: Firestore,
+  tagNames: string[],
+  currentSlug: string,
+  filterByShortType: boolean
+): Promise<FirestoreRelatedPost[]> {
+  if (tagNames.length === 0) return [];
+  const tagSnapshots = await Promise.all(
+    Array.from({ length: Math.ceil(tagNames.length / 30) }, (_, index) =>
+      db
+        .collection("tags")
+        .where("name", "in", tagNames.slice(index * 30, (index + 1) * 30))
+        .get()
+    )
+  );
+  const tagIds = tagSnapshots.flatMap((snapshot) => snapshot.docs.map((document) => document.id));
+  if (tagIds.length === 0) return [];
+
+  const postSnapshots = await Promise.all(
+    Array.from({ length: Math.ceil(tagIds.length / 30) }, (_, index) => {
+      let query: Query<DocumentData> = db
+        .collection("posts")
+        .where("published", "==", true)
+        .where("tagIds", "array-contains-any", tagIds.slice(index * 30, (index + 1) * 30));
+      if (filterByShortType) query = query.where("type", "==", "SHORT");
+      return query.orderBy("createdAt", "desc").limit(50).get();
+    })
+  );
+  const candidates = new Map<string, QueryDocumentSnapshot<DocumentData>>();
+  for (const snapshot of postSnapshots) {
+    for (const document of snapshot.docs) {
+      const slug = String(document.get("slug"));
+      if (slug !== currentSlug && isPublicPostSlug(slug)) candidates.set(document.id, document);
+    }
+  }
+
+  const ordered = [...candidates.values()]
+    .sort(
+      (left, right) =>
+        toDate(right.get("createdAt"), "createdAt").getTime() - toDate(left.get("createdAt"), "createdAt").getTime()
+    )
+    .slice(0, 5);
+  return Promise.all(
+    ordered.map(async (document) => {
+      const post = document.data();
+      const tags = await getTagNames(db, Array.isArray(post.tagIds) ? (post.tagIds as string[]) : []);
+      return {
+        slug: String(post.slug),
+        title: String(post.title),
+        excerpt: typeof post.excerpt === "string" ? post.excerpt : null,
+        createdAt: toDate(post.createdAt, "createdAt"),
+        tags: tags.map((tag) => tag.name),
+      };
+    })
+  );
+}
+
+export async function getFirestoreShortPostsNav(
+  db: Firestore,
+  createdAt: Date,
+  currentSlug: string,
+  postType: string
+): Promise<{
+  prevShortPost: { slug: string; title: string } | null;
+  nextShortPost: { slug: string; title: string } | null;
+}> {
+  if (postType !== "SHORT") return { prevShortPost: null, nextShortPost: null };
+  const [prevShortPost, nextShortPost] = await Promise.all([
+    getAdjacentPost(db, { createdAt, direction: "before", type: "SHORT" }),
+    getAdjacentPost(db, { createdAt, direction: "after", type: "SHORT" }),
+  ]);
+  const isCurrent = (post: { slug: string; title: string } | null) => (post?.slug === currentSlug ? null : post);
+  return { prevShortPost: isCurrent(prevShortPost), nextShortPost: isCurrent(nextShortPost) };
+}

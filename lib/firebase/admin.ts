@@ -45,6 +45,14 @@ export function isFirestoreAnalyticsEnabled(): boolean {
   return backend === "firestore";
 }
 
+export function isFirestoreContentBackendEnabled(): boolean {
+  const backend = process.env.FIRESTORE_CONTENT_BACKEND ?? "prisma";
+  if (backend !== "prisma" && backend !== "firestore") {
+    throw new Error("FIRESTORE_CONTENT_BACKEND must be prisma or firestore.");
+  }
+  return backend === "firestore";
+}
+
 export function getAdminFirestore(): Firestore {
   if (!firestore) firestore = getFirestore(getOrCreateAdminApp());
   return firestore;

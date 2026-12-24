@@ -36,7 +36,11 @@ npx --yes firebase-tools@15.39.0 \
 
 ## 분석 API Emulator 연결
 
-`FIRESTORE_ANALYTICS_BACKEND=firestore`일 때 view 기록, 기간별 distinct visitor 조회, reading session upsert와 통계가 Firestore Admin SDK를 사용한다. 기본값 `prisma`는 기존 경로다. 이 전환은 앱 전체 DB 전환이 아니라 분석 기능 한 묶음의 단계적 전환이다. Post와 나머지 기능은 아직 Prisma/Neon을 사용한다.
+`FIRESTORE_ANALYTICS_BACKEND=firestore`일 때 view 기록, 기간별 distinct visitor 조회, reading session upsert와 통계가 Firestore Admin SDK를 사용한다. `FIRESTORE_CONTENT_BACKEND=firestore`일 때 공개 post detail, relation, navigation, Open Graph 조회가 Firestore Admin SDK를 사용한다. 두 환경변수의 기본값 `prisma`는 기존 경로다.
+
+공개 detail 페이지의 `revalidate = 3600`과 on-demand `revalidatePath` 설정은 유지한다. 이 단계도 앱 전체 DB 전환은 아니며, Post write와 다른 기능은 아직 Prisma/Neon을 사용한다. 두 backend flag는 Vercel에 설정하지 않았다.
+
+Post, Series, Tag의 write 경로가 Firestore에 동기화되기 전에는 `FIRESTORE_CONTENT_BACKEND=firestore`를 운영 환경에 설정하면 안 된다. 현재는 Emulator 검증 전용이며, ISR 재생성 후에도 Firestore snapshot이 최신 Neon write를 반영하도록 만드는 단계는 아직 남아 있다.
 
 Emulator를 실행하는 별도 terminal에서 아래 환경변수를 지정해 Next.js를 실행한다.
 
@@ -44,6 +48,7 @@ Emulator를 실행하는 별도 terminal에서 아래 환경변수를 지정해 
 FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 \
 FIREBASE_PROJECT_ID=demo-byungskerlog-firestore \
 FIRESTORE_ANALYTICS_BACKEND=firestore \
+FIRESTORE_CONTENT_BACKEND=firestore \
 npm run dev
 ```
 
@@ -51,11 +56,12 @@ npm run dev
 
 ```bash
 FIRESTORE_ANALYTICS_BACKEND=firestore \
+FIRESTORE_CONTENT_BACKEND=firestore \
 npx --yes firebase-tools@15.39.0 \
   --config lib/firebase-firestore-poc/firebase.json \
   --project demo-byungskerlog-firestore \
   emulators:exec --only firestore \
-  'npx tsx lib/firebase-firestore-poc/verify-migration.ts && npx tsx lib/firebase-firestore-poc/verify-analytics-runtime.ts'
+  'npx tsx lib/firebase-firestore-poc/verify-migration.ts && npx tsx lib/firebase-firestore-poc/verify-analytics-runtime.ts && npx tsx lib/firebase-firestore-poc/verify-public-content-runtime.ts'
 ```
 
 운영 Firestore 연결에는 `FIREBASE_PROJECT_ID`와 Firebase Admin service account 환경변수(`FIREBASE_CLIENT_EMAIL`, `FIREBASE_PRIVATE_KEY`) 또는 Application Default Credentials가 필요하다. 운영 DB가 아직 없고 이 PoC에서는 live Firestore 접근을 검증하지 않는다.

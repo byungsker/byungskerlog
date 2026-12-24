@@ -1,9 +1,19 @@
 import { cache } from "react";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import {
+  getFirestorePostBySlug,
+  getFirestorePrevNextPosts,
+  getFirestorePublishedPostRedirectTarget,
+  getFirestoreRelatedPosts,
+  getFirestoreSeriesPosts,
+  getFirestoreShortPostsNav,
+} from "@/lib/firebase/firestore-content";
+import type { PostDetailWithRelations } from "@/lib/firebase/firestore-content";
 import { getPublicPostSlugFilter } from "@/lib/public-post-policy";
 
-async function getPostMatching(where: Prisma.PostWhereInput) {
+async function getPrismaPostMatching(where: Prisma.PostWhereInput) {
   const postData = await prisma.post.findFirst({
     where: { ...where, published: true },
     include: {
@@ -25,24 +35,40 @@ async function getPostMatching(where: Prisma.PostWhereInput) {
   };
 }
 
+function toPostData(post: PostDetailWithRelations) {
+  return { ...post, tags: post.tags.map((tag) => tag.name) };
+}
+
 export const getPost = cache(async (slug: string) => {
   const decodedSlug = decodeURIComponent(slug);
-  return getPostMatching({ OR: [{ slug: decodedSlug }, { subSlug: decodedSlug }] });
+  if (isFirestoreContentBackendEnabled()) {
+    const post = await getFirestorePostBySlug(getAdminFirestore(), decodedSlug, { includeSubSlug: true });
+    return post ? toPostData(post) : null;
+  }
+  return getPrismaPostMatching({ OR: [{ slug: decodedSlug }, { subSlug: decodedSlug }] });
 });
 
 export const getCanonicalLongPost = cache(async (decodedSlug: string) => {
-  return getPostMatching({ slug: decodedSlug, type: "LONG" });
+  if (isFirestoreContentBackendEnabled()) {
+    const post = await getFirestorePostBySlug(getAdminFirestore(), decodedSlug, { type: "LONG" });
+    return post ? toPostData(post) : null;
+  }
+  return getPrismaPostMatching({ slug: decodedSlug, type: "LONG" });
 });
 
 // Request-local only: metadata and the page can share the lightweight redirect lookup.
-export const getPublishedPostRedirectTarget = cache(async (decodedSlug: string) =>
-  prisma.post.findFirst({
+export const getPublishedPostRedirectTarget = cache(async (decodedSlug: string) => {
+  if (isFirestoreContentBackendEnabled()) {
+    return getFirestorePublishedPostRedirectTarget(getAdminFirestore(), decodedSlug);
+  }
+  return prisma.post.findFirst({
     where: { published: true, OR: [{ slug: decodedSlug }, { subSlug: decodedSlug }] },
     select: { slug: true, type: true },
-  })
-);
+  });
+});
 
 export async function getSeriesPosts(seriesId: string | null) {
+  if (isFirestoreContentBackendEnabled()) return getFirestoreSeriesPosts(getAdminFirestore(), seriesId);
   if (!seriesId) return [];
 
   const posts = await prisma.post.findMany({
@@ -64,6 +90,9 @@ export async function getPrevNextPosts(
   currentSlug: string,
   filterByShortType: boolean
 ) {
+  if (isFirestoreContentBackendEnabled()) {
+    return getFirestorePrevNextPosts(getAdminFirestore(), createdAt, seriesId, currentSlug, filterByShortType);
+  }
   const typeFilter = filterByShortType ? { type: "SHORT" as const } : {};
 
   if (seriesId) {
@@ -118,6 +147,9 @@ export async function getPrevNextPosts(
 }
 
 export async function getRelatedPosts(tags: string[], currentSlug: string, filterByShortType: boolean) {
+  if (isFirestoreContentBackendEnabled()) {
+    return getFirestoreRelatedPosts(getAdminFirestore(), tags, currentSlug, filterByShortType);
+  }
   if (!tags || tags.length === 0) return [];
 
   const typeFilter = filterByShortType ? { type: "SHORT" as const } : {};
@@ -147,6 +179,9 @@ export async function getRelatedPosts(tags: string[], currentSlug: string, filte
 }
 
 export async function getShortPostsNav(createdAt: Date, currentSlug: string, postType: string) {
+  if (isFirestoreContentBackendEnabled()) {
+    return getFirestoreShortPostsNav(getAdminFirestore(), createdAt, currentSlug, postType);
+  }
   if (postType !== "SHORT") return { prevShortPost: null, nextShortPost: null };
 
   const [prevShortPost, nextShortPost] = await Promise.all([
