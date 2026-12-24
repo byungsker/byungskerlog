@@ -1,11 +1,13 @@
-import { prisma } from "@/lib/prisma";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { BookOpen, FileText, Calendar } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { format } from "date-fns";
+import { prisma } from "@/lib/prisma";
 import { getPublicPostSlugFilter } from "@/lib/public-post-policy";
+import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getFirestorePublicSeriesList } from "@/lib/firebase/firestore-content";
 import { siteTitle, siteUrl } from "@/lib/site-config";
 
 export const revalidate = 3600;
@@ -25,6 +27,10 @@ export const metadata: Metadata = {
 
 async function getSeries() {
   try {
+    if (isFirestoreContentBackendEnabled()) {
+      return await getFirestorePublicSeriesList(getAdminFirestore());
+    }
+
     const series = await prisma.series.findMany({
       orderBy: { updatedAt: "desc" },
       include: {

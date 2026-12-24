@@ -11,6 +11,8 @@ import { Button } from "@/components/ui/Button";
 import { calculateReadingTime } from "@/lib/reading-time";
 import { getPublicPostSlugFilter } from "@/lib/public-post-policy";
 import { isPostIndexable } from "@/lib/content-policy";
+import { getAdminFirestore, isFirestoreContentBackendEnabled } from "@/lib/firebase/admin";
+import { getFirestoreSeriesBySlug } from "@/lib/firebase/firestore-content";
 import { siteTitle, siteUrl } from "@/lib/site-config";
 
 export const revalidate = 3600;
@@ -22,6 +24,10 @@ interface SeriesDetailPageProps {
 async function getSeriesBySlug(slug: string) {
   try {
     const decodedSlug = decodeURIComponent(slug);
+    if (isFirestoreContentBackendEnabled()) {
+      return await getFirestoreSeriesBySlug(getAdminFirestore(), decodedSlug);
+    }
+
     const series = await prisma.series.findUnique({
       where: { slug: decodedSlug },
       include: {

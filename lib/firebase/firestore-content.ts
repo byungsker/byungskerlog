@@ -25,6 +25,31 @@ export type SeriesWithPostCount = Prisma.SeriesGetPayload<{
   };
 }>;
 
+export type FirestoreSeriesPublicPost = {
+  id: string;
+  slug: string;
+  title: string;
+  excerpt: string | null;
+  content: string;
+  type: "LONG" | "SHORT";
+  thumbnail: string | null;
+  createdAt: Date;
+};
+
+export type FirestoreSeriesSummary = {
+  id: string;
+  name: string;
+  slug: string;
+  description: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+  _count: { posts: number };
+};
+
+export type FirestoreSeriesDetail = Omit<FirestoreSeriesSummary, "_count"> & {
+  posts: FirestoreSeriesPublicPost[];
+};
+
 export interface FirestoreSeriesPost {
   slug: string;
   title: string;
@@ -50,6 +75,68 @@ function normalizeFirestoreValue(value: unknown): unknown {
     return Object.fromEntries(Object.entries(value).map(([key, nested]) => [key, normalizeFirestoreValue(nested)]));
   }
   return value;
+}
+
+function toFirestoreSeries(document: QueryDocumentSnapshot<DocumentData>) {
+  const source = normalizeFirestoreValue(document.data()) as DocumentData;
+  if (typeof source.name !== "string" || typeof source.slug !== "string") {
+    throw new Error("Firestore Series has invalid name or slug fields.");
+  }
+
+  return {
+    id: document.id,
+    name: source.name,
+    slug: source.slug,
+    description: typeof source.description === "string" ? source.description : null,
+    createdAt: toDate(source.createdAt, "createdAt"),
+    updatedAt: toDate(source.updatedAt, "updatedAt"),
+  };
+}
+
+async function getFirestoreSeriesPostDocuments(
+  db: Firestore,
+  seriesId: string
+): Promise<QueryDocumentSnapshot<DocumentData>[]> {
+  const snapshot = await db
+    .collection("posts")
+    .where("published", "==", true)
+    .where("seriesId", "==", seriesId)
+    .orderBy("createdAt", "asc")
+    .get();
+
+  return snapshot.docs.filter((document) => isPublicPostSlug(String(document.get("slug"))));
+}
+
+async function getFirestorePublicSeriesPostCount(db: Firestore, seriesId: string): Promise<number> {
+  const snapshot = await db
+    .collection("posts")
+    .where("published", "==", true)
+    .where("seriesId", "==", seriesId)
+    .select("slug")
+    .get();
+
+  return snapshot.docs.filter((document) => isPublicPostSlug(String(document.get("slug")))).length;
+}
+
+function toFirestoreSeriesPost(document: QueryDocumentSnapshot<DocumentData>): FirestoreSeriesPublicPost {
+  const source = normalizeFirestoreValue(document.data()) as DocumentData;
+  if (typeof source.slug !== "string" || typeof source.title !== "string" || typeof source.content !== "string") {
+    throw new Error("Firestore Post has invalid series detail fields.");
+  }
+  if (source.type !== "LONG" && source.type !== "SHORT") {
+    throw new Error("Firestore Post has an invalid type field.");
+  }
+
+  return {
+    id: document.id,
+    slug: source.slug,
+    title: source.title,
+    excerpt: typeof source.excerpt === "string" ? source.excerpt : null,
+    content: source.content,
+    type: source.type,
+    thumbnail: typeof source.thumbnail === "string" ? source.thumbnail : null,
+    createdAt: toDate(source.createdAt, "createdAt"),
+  };
 }
 
 async function findPostSnapshot(
@@ -134,6 +221,28 @@ export async function getFirestoreSeriesList(db: Firestore): Promise<SeriesWithP
       } as SeriesWithPostCount;
     })
   );
+}
+
+export async function getFirestorePublicSeriesList(db: Firestore): Promise<FirestoreSeriesSummary[]> {
+  const snapshot = await db.collection("series").orderBy("updatedAt", "desc").get();
+
+  return Promise.all(
+    snapshot.docs.map(async (document) => {
+      const series = toFirestoreSeries(document);
+      const postsCount = await getFirestorePublicSeriesPostCount(db, document.id);
+      return { ...series, _count: { posts: postsCount } };
+    })
+  );
+}
+
+export async function getFirestoreSeriesBySlug(db: Firestore, slug: string): Promise<FirestoreSeriesDetail | null> {
+  const snapshot = await db.collection("series").where("slug", "==", slug).limit(1).get();
+  const document = snapshot.docs[0];
+  if (!document) return null;
+
+  const series = toFirestoreSeries(document);
+  const posts = await getFirestoreSeriesPostDocuments(db, document.id);
+  return { ...series, posts: posts.map(toFirestoreSeriesPost) };
 }
 
 export async function getFirestorePostBySlug(
