@@ -23,14 +23,14 @@
 
 Emulator 검증 경로는 실제 Firebase Firestore에 쓰지 않는다. 기본 source는 `.env.local`의 개발 Neon endpoint다. 운영 Neon을 Emulator에서 검증할 때는 `FIRESTORE_POC_SOURCE=production`과 운영 `DATABASE_URL`을 프로세스 환경으로 명시해야 한다. 두 모드 모두 허용된 Neon endpoint만 읽고, 연결 값은 로그나 파일에 출력하지 않는다.
 
-## Production snapshot을 staging Firestore로 복사
+## Production snapshot을 production Firestore로 복사
 
-`migrate-production-to-firestore.ts`는 Production Neon에서 Prisma model을 읽어 `byungskerlog-sql-connect-poc` project의 기본 Firestore database에 한 번 복사한다. 이 과정은 Neon에 select query만 보내며, live Firestore가 비어 있지 않거나 Emulator 환경이면 실행을 거부한다. 복사 후 model별 문서 수와 source/target digest, tag 관계, unique key mapping을 다시 확인한다.
+`migrate-production-to-firestore.ts`는 Production Neon에서 Prisma model을 읽어 production Firebase project `byungskerlog`의 기본 Firestore database에 한 번 복사한다. 이 과정은 Neon에 select query만 보내며, live Firestore가 비어 있지 않거나 Emulator 환경이면 실행을 거부한다. 복사 후 model별 문서 수와 source/target digest, tag 관계, unique key mapping을 다시 확인한다. 기존 staging project `byungskerlog-sql-connect-poc`는 대상이 아니며 데이터도 덮어쓰지 않는다.
 
 실행 환경에 아래 변수를 프로세스 범위로만 설정해야 한다. `DATABASE_URL`에는 Vercel Production 환경의 직접 연결 URL을 사용하고, 값은 파일·명령 기록·로그에 저장하지 않는다.
 
 - `DATABASE_URL`: Vercel Production의 direct Neon connection string
-- `FIRESTORE_PROJECT_ID`: `byungskerlog-sql-connect-poc`
+- `FIRESTORE_PROJECT_ID`: `byungskerlog`
 - `FIRESTORE_LIVE_MIGRATION_CONFIRM`: `copy-production-neon-to-firestore`
 - `FIRESTORE_EMULATOR_HOST`: 설정하지 않음
 
@@ -40,7 +40,7 @@ npx tsx lib/firebase-firestore-poc/migrate-production-to-firestore.ts
 
 전체 이관을 반복해야 하면 Firestore 문서를 임의로 덮어쓰지 말고 먼저 대상 database 상태를 조사한다. 이 스크립트는 기존 문서와 병합하거나 삭제하지 않는다.
 
-이 스크립트를 Firebase project `byungskerlog-sql-connect-poc`의 `asia-east1` 기본 database에서 실행해 Production snapshot을 실제 Firestore로 복사하고 전체 digest를 대조했다. App Hosting rollout과 DB runtime 이관이 끝난 현재 `apphosting.yaml`에는 Neon secret이 없다. Prisma는 로컬 migration 도구의 devDependency로만 남아 있다.
+과거 staging 이관에서 Production snapshot을 `byungskerlog-sql-connect-poc`의 `asia-east1` Firestore로 복사하고 전체 digest를 대조했다. production project `byungskerlog`로의 별도 복사는 quota 승인과 project 생성 후 진행한다. 대상이 빈 Firestore인지 확인한 뒤 위 스크립트를 실행해야 한다. App Hosting rollout과 DB runtime 이관이 끝난 현재 `apphosting.yaml`에는 Neon secret이 없다. Prisma는 로컬 migration 도구의 devDependency로만 남아 있다.
 
 ## 실행
 

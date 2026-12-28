@@ -5,7 +5,7 @@ import { applicationDefault, deleteApp, getApps, initializeApp } from "firebase-
 import { getFirestore, type Firestore } from "firebase-admin/firestore";
 import { digestFirestoreRecords, migratePrismaSnapshotToFirestore, type MigrationCounts } from "./firestore-store";
 
-const PROJECT_ID = "byungskerlog-sql-connect-poc";
+const PROJECT_ID = "byungskerlog";
 const PRODUCTION_ENDPOINT = "ep-old-poetry-a16nvu2i";
 const CONFIRMATION = "copy-production-neon-to-firestore";
 const APP_NAME = "byungskerlog-live-migration";
@@ -27,7 +27,7 @@ const ROOT_COLLECTIONS = [
 
 function assertLiveMigrationEnvironment(): string {
   if (process.env.FIRESTORE_PROJECT_ID !== PROJECT_ID) {
-    throw new Error("FIRESTORE_PROJECT_ID must match the approved staging project.");
+    throw new Error("FIRESTORE_PROJECT_ID must match the approved production project.");
   }
   if (process.env.FIRESTORE_LIVE_MIGRATION_CONFIRM !== CONFIRMATION) {
     throw new Error("Explicit live migration confirmation is required.");
