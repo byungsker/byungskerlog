@@ -27,7 +27,7 @@ Emulator 검증 경로는 실제 Firebase Firestore에 쓰지 않는다. 기본 
 
 `migrate-production-to-firestore.ts`는 Production Neon에서 Prisma model을 읽어 production Firebase project `byungskerlog`의 기본 Firestore database에 한 번 복사한다. 이 과정은 Neon에 select query만 보내며, live Firestore가 비어 있지 않거나 Emulator 환경이면 실행을 거부한다. 복사 후 model별 문서 수와 source/target digest, tag 관계, unique key mapping을 다시 확인한다. 기존 staging project `byungskerlog-sql-connect-poc`는 대상이 아니며 데이터도 덮어쓰지 않는다.
 
-실행 환경에 아래 변수를 프로세스 범위로만 설정해야 한다. `DATABASE_URL`에는 Vercel Production 환경의 직접 연결 URL을 사용하고, 값은 파일·명령 기록·로그에 저장하지 않는다.
+실행 환경에 아래 변수를 프로세스 범위로만 설정해야 한다. Vercel Production의 직접 연결 값은 `POSTGRES_URL_NON_POOLING`이며, 이 값을 스크립트용 `DATABASE_URL`에 전달한다. 연결 값은 파일·명령 기록·로그에 저장하지 않는다.
 
 - `DATABASE_URL`: Vercel Production의 direct Neon connection string
 - `FIRESTORE_PROJECT_ID`: `byungskerlog`
