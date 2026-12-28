@@ -10,7 +10,7 @@ Next.js 16 App Router로 만든 개인 블로그입니다. 앱의 인증, 게시
 - 관리자 인증: Firebase Authentication Google 로그인과 서버 세션 쿠키
 - 이미지: Firebase Storage
 
-현재 Firebase App Hosting backend는 [마이그레이션 검증용 staging](https://byungskerlog-staging--byungskerlog-sql-connect-poc.asia-east1.hosted.app)입니다. 2026-12-28에 최신 commit의 rollout은 성공했지만, App Hosting URL이 HTTP 503을 반환해 현재 페이지/API/ISR의 end-to-end 검증은 막혀 있습니다. 운영 도메인 전환과 `main` 병합은 아직 진행하지 않았습니다.
+현재 Firebase App Hosting backend는 [마이그레이션 검증용 staging](https://byungskerlog-staging--byungskerlog-sql-connect-poc.asia-east1.hosted.app)입니다. 2026-12-28에 [19883fd](https://github.com/byungsker/byungskerlog/commit/19883fddccf6d2a7a35a860db196dcf362d49fc7)를 rollout해 Cloud Run revision `byungskerlog-staging-build-2026-12-28-004`가 100% 트래픽을 처리합니다. 공개 페이지, Firestore API, ISR 응답과 Google 관리자 로그인 및 session cookie를 staging에서 확인했습니다. 운영 도메인과 Vercel production은 그대로 유지하며 `main` 병합과 production 전환은 하지 않았습니다.
 
 ## 로컬 개발
 
