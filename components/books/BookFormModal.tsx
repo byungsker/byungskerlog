@@ -48,11 +48,14 @@ interface BookFormModalProps {
 interface BookSearchResult {
   title: string;
   author: string;
-  isbn: string;
-  coverImage: string;
-  publisher: string;
-  publishDate: string;
-  description: string;
+  cover: string | null;
+  isbn: string | null;
+  publisher: string | null;
+  genre: string | null;
+  link: string | null;
+  totalPages: number | null;
+  price: number | null;
+  description: string | null;
 }
 
 function validateUrl(value: string): string | null {
@@ -143,7 +146,7 @@ export function BookFormModal({ open, onOpenChange, mode, book, onSuccess }: Boo
     if (step === 2 && selectedBookData && mode === "add") {
       setTitle(selectedBookData.title);
       setAuthor(selectedBookData.author);
-      setCoverImage(selectedBookData.coverImage);
+      setCoverImage(selectedBookData.cover ?? "");
     }
   }, [step, selectedBookData, mode]);
 
@@ -159,7 +162,7 @@ export function BookFormModal({ open, onOpenChange, mode, book, onSuccess }: Boo
       if (!response.ok) throw new Error("Search failed");
 
       const data = await response.json();
-      setSearchResults(data.results || []);
+      setSearchResults(data.books || []);
       setSelectedIndex(-1);
       setSelectedBookIndex(null);
     } catch (error) {
@@ -485,7 +488,7 @@ export function BookFormModal({ open, onOpenChange, mode, book, onSuccess }: Boo
           {!isSearching &&
             searchResults.map((result, index) => (
               <button
-                key={result.isbn}
+                key={`${result.isbn ?? result.title}-${index}`}
                 type="button"
                 onClick={() => handleBookClick(index)}
                 className={`book-result-item w-full text-left p-3 rounded transition-colors ${
@@ -497,9 +500,9 @@ export function BookFormModal({ open, onOpenChange, mode, book, onSuccess }: Boo
                 }`}
               >
                 <div className="flex gap-3 items-center">
-                  {result.coverImage && (
+                  {result.cover && (
                     <img
-                      src={result.coverImage}
+                      src={result.cover}
                       alt={result.title}
                       className="w-12 h-16 object-cover rounded flex-shrink-0"
                     />

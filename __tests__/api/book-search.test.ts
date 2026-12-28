@@ -29,7 +29,7 @@ describe("YES24 책 검색 API", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("YES24 검색 결과를 기존 관리자 폼 응답으로 변환한다", async () => {
+  it("BookGolas와 동일한 YES24 요청 및 응답 계약을 사용한다", async () => {
     fetchMock.mockResolvedValueOnce(
       new Response(
         JSON.stringify({
@@ -40,12 +40,15 @@ describe("YES24 책 검색 API", () => {
               {
                 title: "테스트 도서",
                 author: "테스트 저자",
+                goodsType: "국내도서",
                 publisher: "테스트 출판사",
+                shopPrice: 18000,
+                salePrice: 16200,
                 isbn10: "1234567890",
                 isbn13: "9781234567890",
                 cover: "https://image.yes24.com/goods/12345678/L",
                 link: "https://www.yes24.com/product/goods/12345678",
-                publishDate: "2026-12-01",
+                pages: 320,
                 contentDetail: { bookIntroduction: "도서 소개" },
               },
             ],
@@ -60,28 +63,51 @@ describe("YES24 책 검색 API", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("public, max-age=3600, s-maxage=3600");
     await expect(response.json()).resolves.toEqual({
-      total: 42,
-      results: [
+      item: [
+        {
+          title: "테스트 도서",
+          author: "테스트 저자",
+          cover: "https://image.yes24.com/goods/12345678/L",
+          isbn: "1234567890",
+          isbn13: "9781234567890",
+          publisher: "테스트 출판사",
+          categoryName: "국내도서",
+          link: "https://www.yes24.com/product/goods/12345678",
+          description: "도서 소개",
+          priceStandard: 18000,
+          priceSales: 16200,
+          subInfo: { itemPage: 320 },
+        },
+      ],
+      books: [
         {
           title: "테스트 도서",
           author: "테스트 저자",
           isbn: "9781234567890",
-          coverImage: "https://image.yes24.com/goods/12345678/L",
+          cover: "https://image.yes24.com/goods/12345678/L",
           publisher: "테스트 출판사",
-          publishDate: "2026-12-01",
+          genre: "국내도서",
+          link: "https://www.yes24.com/product/goods/12345678",
+          totalPages: 320,
+          price: 16200,
           description: "도서 소개",
         },
       ],
     });
 
-    const [input, init] = fetchMock.mock.calls[0] as [URL, RequestInit];
-    expect(input.origin).toBe("https://apis.yes24.com");
-    expect(input.pathname).toBe("/v1/goods/itemList");
-    expect(input.searchParams.get("query")).toBe("테스트");
-    expect(input.searchParams.get("category")).toBe("BOOK");
-    expect(input.searchParams.get("pageSize")).toBe("10");
-    expect(input.searchParams.has("key")).toBe(false);
-    expect(init.headers).toEqual({ Accept: "application/json", "X-Api-Key": "test-yes24-key" });
+    const [input] = fetchMock.mock.calls[0] as [Request, RequestInit];
+    const url = new URL(input.url);
+    expect(url.origin).toBe("https://apis.yes24.com");
+    expect(url.pathname).toBe("/v1/goods/itemList");
+    expect(url.searchParams.get("query")).toBe("테스트");
+    expect(url.searchParams.get("category")).toBe("BOOK");
+    expect(url.searchParams.get("sort")).toBe("RELATION");
+    expect(url.searchParams.get("page")).toBe("1");
+    expect(url.searchParams.get("pageSize")).toBe("10");
+    expect(url.searchParams.get("detail")).toBe("Y");
+    expect(input.url).not.toContain("test-yes24-key");
+    expect(input.headers.get("Accept")).toBe("application/json");
+    expect(input.headers.get("X-Api-Key")).toBe("test-yes24-key");
   });
 
   it("YES24 키가 없으면 검색을 실행하지 않는다", async () => {
