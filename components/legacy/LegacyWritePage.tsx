@@ -34,6 +34,7 @@ import { FloatingActionButton } from "@/components/layout/FloatingActionButton";
 import { ArrowLeft, X } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
+import logoByungsker from "@/public/logo-byungsker.png";
 import { optimizeImage } from "@/lib/image-optimizer";
 import { generateExcerpt } from "@/lib/excerpt";
 
@@ -490,11 +491,9 @@ export default function LegacyWritePage() {
             <div className="flex h-16 items-center">
               <Link href="/" className="flex items-center gap-2 hover:opacity-80 transition-opacity">
                 <Image
-                  src="/logo-byungsker.png"
+                  src={logoByungsker}
                   alt="병스커 BLOG"
-                  width={180}
-                  height={84}
-                  className="logo-image rounded select-none"
+                  className="logo-image h-7 w-auto rounded select-none"
                   priority
                   draggable={false}
                   onContextMenu={(e) => e.preventDefault()}

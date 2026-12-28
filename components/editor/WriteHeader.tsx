@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
+import logoByungsker from "@/public/logo-byungsker.png";
 import { usePathname } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -55,11 +56,9 @@ export function WriteHeader({
               className="flex items-center gap-2 hover:opacity-80 transition-opacity"
             >
               <Image
-                src="/logo-byungsker.png"
+                src={logoByungsker}
                 alt="병스커 BLOG"
-                width={180}
-                height={84}
-                className="logo-image rounded select-none"
+                className="logo-image h-7 w-auto rounded select-none"
                 priority
                 draggable={false}
                 onContextMenu={(e) => e.preventDefault()}

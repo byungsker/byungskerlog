@@ -2,6 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
+import logoByungsker from "@/public/logo-byungsker.png";
 import { siteConfig, socialLinks } from "@/lib/site-config";
 
 interface FooterLink {
@@ -58,10 +59,8 @@ export function Footer() {
               className="inline-flex select-none items-center"
             >
               <Image
-                src="/logo-byungsker.png"
+                src={logoByungsker}
                 alt=""
-                width={180}
-                height={84}
                 className="h-8 w-auto select-none"
                 draggable={false}
                 onContextMenu={(event) => event.preventDefault()}

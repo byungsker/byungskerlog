@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import logoByungsker from "@/public/logo-byungsker.png";
 import { ThemeToggle } from "@/components/common/ThemeToggle";
 import { VisitorCount } from "@/components/analytics/VisitorCount";
 import { usePathname } from "next/navigation";
@@ -64,10 +65,8 @@ export function Header() {
             onDragStart={(event) => event.preventDefault()}
           >
             <Image
-              src="/logo-byungsker.png"
+              src={logoByungsker}
               alt="병스커 BLOG"
-              width={180}
-              height={84}
               className="logo-image h-7 w-auto select-none rounded"
               priority
               draggable={false}

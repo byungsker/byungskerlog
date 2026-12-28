@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import logoByungsker from "@/public/logo-byungsker.png";
 import { format } from "date-fns";
 import { BookOpen, Clock, Flame, LayoutGrid, List, Pencil, Trash2 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/Card";
@@ -134,11 +135,9 @@ export function PostListClient({ initialData }: PostListClientProps) {
                       ) : (
                         <div className="default-thumbnail absolute inset-0 flex items-center justify-center bg-linear-to-br from-muted to-muted/50">
                           <Image
-                            src="/logo-byungsker.png"
+                            src={logoByungsker}
                             alt="Default thumbnail"
-                            width={120}
-                            height={56}
-                            className="opacity-50"
+                            className="h-auto w-[120px] opacity-50"
                           />
                         </div>
                       )}
