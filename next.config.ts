@@ -27,8 +27,12 @@ const nextConfig: NextConfig = {
         protocol: "https",
         hostname: "image.aladin.co.kr",
       },
+      {
+        protocol: "https",
+        hostname: "image.yes24.com",
+      },
     ],
   },
-}
+};
 
 export default nextConfig;
