@@ -489,11 +489,13 @@ export default function LegacyWritePage() {
         <div className="write-main-header border-b border-border/40">
           <div className="container mx-auto px-4 sm:px-6 lg:px-8">
             <div className="flex h-16 items-center">
-              <Link href="/" className="flex items-center gap-2 hover:opacity-80 transition-opacity">
+              <Link href="/" className="flex shrink-0 items-center gap-2 hover:opacity-80 transition-opacity">
                 <Image
                   src={logoByungsker}
                   alt="병스커 BLOG"
-                  className="logo-image h-7 w-auto rounded select-none"
+                  width={144}
+                  height={20}
+                  className="logo-image h-5 w-auto shrink-0 rounded select-none"
                   priority
                   draggable={false}
                   onContextMenu={(e) => e.preventDefault()}

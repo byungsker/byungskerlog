@@ -59,7 +59,7 @@ export function Header() {
         <div className="max-w-5xl mx-auto flex h-16 items-center justify-between">
           <Link
             href="/"
-            className="flex items-center gap-2 hover:opacity-80 transition-opacity"
+            className="flex shrink-0 items-center gap-2 hover:opacity-80 transition-opacity"
             draggable={false}
             onContextMenu={(event) => event.preventDefault()}
             onDragStart={(event) => event.preventDefault()}
@@ -67,7 +67,9 @@ export function Header() {
             <Image
               src={logoByungsker}
               alt="병스커 BLOG"
-              className="logo-image h-7 w-auto select-none rounded"
+              width={144}
+              height={20}
+              className="logo-image h-5 w-auto shrink-0 select-none rounded"
               priority
               draggable={false}
               onContextMenu={(e) => e.preventDefault()}

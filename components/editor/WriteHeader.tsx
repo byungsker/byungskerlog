@@ -53,12 +53,14 @@ export function WriteHeader({
           <div className="flex h-16 items-center justify-between">
             <Link
               href="/"
-              className="flex items-center gap-2 hover:opacity-80 transition-opacity"
+              className="flex shrink-0 items-center gap-2 hover:opacity-80 transition-opacity"
             >
               <Image
                 src={logoByungsker}
                 alt="병스커 BLOG"
-                className="logo-image h-7 w-auto rounded select-none"
+                width={144}
+                height={20}
+                className="logo-image h-5 w-auto shrink-0 rounded select-none"
                 priority
                 draggable={false}
                 onContextMenu={(e) => e.preventDefault()}
