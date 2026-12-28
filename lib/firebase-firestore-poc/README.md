@@ -18,6 +18,9 @@
 - 2026-12-28 live smoke check에서는 홈페이지, posts/tags/series/books/about API, sitemap과 robots.txt가 HTTP 200을 반환했습니다. 앞선 ISR 확인에서는 게시물 응답의 `s-maxage=3600`과 반복 요청의 CDN cache hit를 확인했습니다.
 - Firebase Authentication Google 로그인을 staging에서 완료했고, `/api/auth/session`이 검증된 session user를 반환하며 관리자 글쓰기 화면에 접근할 수 있습니다. App Hosting proxy가 전달하는 same-origin browser 요청은 허용하고 cross-site 요청은 계속 거부합니다.
 - 관리자 화면에서 synthetic draft로 OpenAI SNS 변환을 실제 호출해 성공을 확인했고, 검증 뒤 해당 draft를 삭제했습니다. App Hosting request log에도 변환 API HTTP 200이 기록됐습니다.
+- commit [`ffcb6a3`](https://github.com/byungsker/byungskerlog/commit/ffcb6a30e55dc31ed9283c2d8014ca5931354e6d)의 App Hosting rollout `build-2026-12-28-009`는 성공했고 revision `byungskerlog-staging-build-2026-12-28-009`가 100% 트래픽을 받습니다. 홈페이지와 about, posts, tags, series, books, page API, sitemap, robots.txt가 HTTP 200을 반환하고 공개 posts API는 98개 글을 반환합니다. about과 글 상세의 `s-maxage=3600`도 확인했습니다.
+- Google Analytics와 AdSense client 및 글 광고 3개 slot 설정을 App Hosting build/runtime에 전달했습니다. 새 App Hosting backend에는 `blog.byungsker.com`, `byungskerlog.com`, `www.byungskerlog.com` domain mapping을 만들고 Firebase Auth 허용 domain에도 등록했습니다. 현재 DNS는 아직 Vercel을 가리킵니다.
+- `/api/books/search`는 현재 Vercel Production에서도 `ALADIN_API_KEY`가 없어 HTTP 500을 반환합니다. Vercel 환경 변수 목록과 현재 Firebase project의 Secret Manager에서 해당 key를 찾지 못해 책 검색 API는 이관 후에도 성공 검증이 막혀 있습니다.
 - 운영 도메인은 기존 Vercel에 남아 있습니다. production cutover와 `main` 병합은 아직 하지 않았습니다.
 
 ## 최신 Production snapshot 동기화 (2026-12-28)

@@ -54,5 +54,20 @@ env:
     availability:
       - BUILD
       - RUNTIME
+  - variable: NEXT_PUBLIC_ADSENSE_SLOT_POST_TOP
+    value: "2868378474"
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_ADSENSE_SLOT_POST_MIDDLE
+    value: "3710686852"
+    availability:
+      - BUILD
+      - RUNTIME
+  - variable: NEXT_PUBLIC_ADSENSE_SLOT_POST_BOTTOM
+    value: "7918239187"
+    availability:
+      - BUILD
+      - RUNTIME
   - variable: OPENAI_API_KEY
     secret: OPENAI_API_KEY
