@@ -12,7 +12,16 @@ function isSameOriginJsonRequest(request: NextRequest): boolean {
   if (contentType !== "application/json") return false;
 
   const origin = request.headers.get("origin");
-  return !origin || origin === new URL(request.url).origin;
+  if (!origin) return true;
+
+  try {
+    if (new URL(origin).origin === new URL(request.url).origin) return true;
+  } catch {
+    return false;
+  }
+
+  // App Hosting may expose its internal run.app URL to Next.js instead of the browser-facing origin.
+  return request.headers.get("sec-fetch-site") === "same-origin";
 }
 
 function setSessionCookie(response: NextResponse, value: string, maxAge: number) {

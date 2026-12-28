@@ -75,6 +75,31 @@ describe("Firebase session cookie API", () => {
     expect(mockCreateSessionCookie).not.toHaveBeenCalled();
   });
 
+  it("App Hosting proxy를 거친 same-origin browser request는 session을 발급한다", async () => {
+    mockVerifyIdToken.mockResolvedValue({
+      uid: "firebase-user",
+      email: "extreme0728@gmail.com",
+      email_verified: true,
+      auth_time: Math.floor(Date.now() / 1_000),
+    });
+    mockCreateSessionCookie.mockResolvedValue("signed-session-cookie");
+
+    const proxyRequest = new NextRequest(new URL("/api/auth/session", "https://internal.run.app"), {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Origin: "https://byungskerlog-staging--byungskerlog-sql-connect-poc.asia-east1.hosted.app",
+        "Sec-Fetch-Site": "same-origin",
+      },
+      body: JSON.stringify({ idToken: "firebase-id-token" }),
+    });
+
+    const response = await POST(proxyRequest);
+
+    expect(response.status).toBe(200);
+    expect(response.cookies.get("byungskerlog_session")?.value).toBe("signed-session-cookie");
+  });
+
   it("verified email allowlist 밖의 계정에는 session을 발급하지 않는다", async () => {
     mockVerifyIdToken.mockResolvedValue({
       uid: "firebase-outsider",
