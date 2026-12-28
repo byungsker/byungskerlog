@@ -14,8 +14,8 @@
 
 - project는 복구되어 `ACTIVE`이고 기존 billing account 연결이 켜져 있습니다. Firestore Standard database와 Storage bucket은 `asia-east1`에 있습니다.
 - 2026-12-28 read-only 점검에서 Firestore root collection 6,632개 문서, Storage object 71개, composite index 19개(`READY`)를 확인했습니다. 12월 24일 기록보다 `postViews` 3개, `readingSessions` 3개, `postViewVisitors` 3개, `uniqueVisitors` 2개가 늘었습니다. 이는 최초 snapshot 뒤의 staging 활동으로 보이며, 복구 후 현재 Neon 원본과 전체 digest 대조는 아직 하지 않았습니다.
-- App Hosting rollout은 commit [`077afd2`](https://github.com/byungsker/byungskerlog/commit/077afd237237208361007262ee66bd934e946ed7)에서 성공했고, Cloud Run revision `byungskerlog-staging-build-2026-12-28-007`는 `Ready`이며 트래픽 100%를 받습니다. revision environment에는 Firebase 설정과 OpenAI secret reference가 있으며 `DATABASE_URL` 계열 변수는 없습니다.
-- 2026-12-28 live smoke check에서 홈페이지, posts/tags/series/books/about API, sitemap과 robots.txt가 모두 HTTP 200을 반환했습니다. 앞선 ISR 확인에서는 게시물 응답의 `s-maxage=3600`과 반복 요청의 CDN cache hit를 확인했습니다.
+- App Hosting rollout은 commit [`eb87360`](https://github.com/byungsker/byungskerlog/commit/eb87360bdd5e58727f5b7a1ec742194fe5a514f9)에서 성공했고, Cloud Run revision `byungskerlog-staging-build-2026-12-28-008`는 `Ready`이며 트래픽 100%를 받습니다. revision environment에는 Firebase 설정과 OpenAI secret reference가 있으며 `DATABASE_URL` 계열 변수는 없습니다.
+- 2026-12-28 live smoke check에서 홈페이지, posts/tags/series/books/about API, sitemap과 robots.txt가 모두 HTTP 200을 반환했습니다. Vercel 운영 API와 Firebase staging의 공개 게시물 98개를 대조한 결과 ID, 본문, 태그, 수정시각이 일치했습니다. 비교 시 Vercel Blob URL을 Firebase Storage URL로 정규화하고 태그 배열 순서를 무시했습니다. `/api/posts` 응답의 `updatedAt`은 98개 전부 반환됩니다. 앞선 ISR 확인에서는 게시물 응답의 `s-maxage=3600`과 반복 요청의 CDN cache hit를 확인했습니다.
 - Firebase Authentication Google 로그인을 staging에서 완료했고, `/api/auth/session`이 검증된 session user를 반환하며 관리자 글쓰기 화면에 접근할 수 있습니다. App Hosting proxy가 전달하는 same-origin browser 요청은 허용하고 cross-site 요청은 계속 거부합니다.
 - 관리자 화면에서 synthetic draft로 OpenAI SNS 변환을 실제 호출해 성공을 확인했고, 검증 뒤 해당 draft를 삭제했습니다. App Hosting request log에도 변환 API HTTP 200이 기록됐습니다.
 - 운영 도메인은 기존 Vercel에 남아 있습니다. production cutover와 `main` 병합은 아직 하지 않았습니다.

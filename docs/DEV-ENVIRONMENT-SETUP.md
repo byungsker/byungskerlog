@@ -9,7 +9,7 @@
 | 관리자 로그인 | Firebase Authentication | Google provider |
 | 이미지 업로드 | Firebase Storage | `byungskerlog-sql-connect-poc.firebasestorage.app` |
 
-Firebase 환경은 마이그레이션 검증용 staging입니다. App Hosting 사용을 위해 billing account가 연결되어 있습니다. 2026-12-28에 [077afd2](https://github.com/byungsker/byungskerlog/commit/077afd237237208361007262ee66bd934e946ed7) rollout이 성공했고 revision `byungskerlog-staging-build-2026-12-28-007`가 100% 트래픽을 받습니다. 공개 페이지, 주요 Firestore API, sitemap, robots.txt, ISR, Google 관리자 로그인, session cookie와 App Hosting에 등록한 OpenAI secret을 사용한 SNS 변환을 검증했습니다. 운영 도메인과 기존 Vercel production은 전환하지 않았습니다.
+Firebase 환경은 마이그레이션 검증용 staging입니다. App Hosting 사용을 위해 billing account가 연결되어 있습니다. 2026-12-28에 [eb87360](https://github.com/byungsker/byungskerlog/commit/eb87360bdd5e58727f5b7a1ec742194fe5a514f9)을 rollout했고 revision `byungskerlog-staging-build-2026-12-28-008`가 100% 트래픽을 받습니다. 공개 페이지, 주요 Firestore API, sitemap, robots.txt, ISR, Google 관리자 로그인, session cookie와 App Hosting에 등록한 OpenAI secret을 사용한 SNS 변환을 검증했습니다. Vercel 운영 API와 공개 게시물 98개의 ID, 내용, 태그, 수정시각도 Firebase Storage URL 변환을 반영해 대조했습니다. 운영 도메인과 기존 Vercel production은 전환하지 않았습니다.
 
 ## 로컬 환경 변수
 

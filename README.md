@@ -10,7 +10,7 @@ Next.js 16 App Router로 만든 개인 블로그입니다. 앱의 인증, 게시
 - 관리자 인증: Firebase Authentication Google 로그인과 서버 세션 쿠키
 - 이미지: Firebase Storage
 
-현재 Firebase App Hosting backend는 [마이그레이션 검증용 staging](https://byungskerlog-staging--byungskerlog-sql-connect-poc.asia-east1.hosted.app)입니다. 2026-12-28에 [077afd2](https://github.com/byungsker/byungskerlog/commit/077afd237237208361007262ee66bd934e946ed7)를 rollout해 Cloud Run revision `byungskerlog-staging-build-2026-12-28-007`가 100% 트래픽을 처리합니다. 공개 페이지, 주요 Firestore API, sitemap, robots.txt, ISR, Google 관리자 로그인, 세션 쿠키와 OpenAI 기반 SNS 변환을 staging에서 확인했습니다. 운영 도메인과 기존 Vercel production은 rollback 대상으로 유지하며, `main` 병합과 운영 도메인 전환은 아직 하지 않았습니다.
+현재 Firebase App Hosting backend는 [마이그레이션 검증용 staging](https://byungskerlog-staging--byungskerlog-sql-connect-poc.asia-east1.hosted.app)입니다. 2026-12-28에 [eb87360](https://github.com/byungsker/byungskerlog/commit/eb87360bdd5e58727f5b7a1ec742194fe5a514f9)을 rollout해 Cloud Run revision `byungskerlog-staging-build-2026-12-28-008`가 100% 트래픽을 처리합니다. 공개 페이지, 주요 Firestore API, sitemap, robots.txt, ISR, Google 관리자 로그인, 세션 쿠키와 OpenAI 기반 SNS 변환을 staging에서 확인했습니다. Vercel 운영 API와 공개 게시물 98개의 데이터를 대조했고, Firebase Storage URL 변환을 반영하면 ID·본문·태그·수정시각이 일치합니다. 운영 도메인과 기존 Vercel production은 rollback 대상으로 유지하며, `main` 병합과 운영 도메인 전환은 아직 하지 않았습니다.
 
 ## 로컬 개발
 
