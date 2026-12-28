@@ -75,7 +75,7 @@ export const API_SECURITY_MATRIX = [
     methods: ["POST", "PUT", "PATCH", "DELETE"],
     boundary: "authenticated user" as ApiAuthBoundary,
     rateLimit: "none in this issue",
-    notes: "Existing handlers require a logged-in Stack user.",
+    notes: "Existing handlers require an authenticated Firebase session user.",
   },
   {
     route: "GET/POST /api/drafts and GET/PATCH/DELETE /api/drafts/[id]",
@@ -89,7 +89,7 @@ export const API_SECURITY_MATRIX = [
     methods: ["GET", "POST", "PATCH", "DELETE"],
     boundary: "mixed" as ApiAuthBoundary,
     rateLimit: "none in this issue",
-    notes: "Public reads remain available; mutations require a logged-in Stack user.",
+    notes: "Public reads remain available; mutations require an authenticated Firebase session user.",
   },
   {
     route: "GET/POST/PATCH/DELETE /api/ai-knowledge-presets* and POST /api/ai/convert-social",
@@ -103,7 +103,7 @@ export const API_SECURITY_MATRIX = [
     methods: ["POST", "PATCH", "PUT"],
     boundary: "authenticated user" as ApiAuthBoundary,
     rateLimit: "none in this issue",
-    notes: "Existing handlers require a logged-in Stack user before mutation or account action.",
+    notes: "Existing handlers require an authenticated Firebase session user before mutation or account action.",
   },
   {
     route: "GET /api/posts/analytics",

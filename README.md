@@ -10,7 +10,7 @@ Next.js 16 App Router로 만든 개인 블로그입니다. 앱의 인증, 게시
 - 관리자 인증: Firebase Authentication Google 로그인과 서버 세션 쿠키
 - 이미지: Firebase Storage
 
-현재 Firebase App Hosting backend는 [마이그레이션 검증용 staging](https://byungskerlog-staging--byungskerlog-sql-connect-poc.asia-east1.hosted.app)입니다. 2026-12-28에 [19883fd](https://github.com/byungsker/byungskerlog/commit/19883fddccf6d2a7a35a860db196dcf362d49fc7)를 rollout해 Cloud Run revision `byungskerlog-staging-build-2026-12-28-004`가 100% 트래픽을 처리합니다. 공개 페이지, Firestore API, ISR 응답과 Google 관리자 로그인 및 session cookie를 staging에서 확인했습니다. 운영 도메인과 Vercel production은 그대로 유지하며 `main` 병합과 production 전환은 하지 않았습니다.
+현재 Firebase App Hosting backend는 [마이그레이션 검증용 staging](https://byungskerlog-staging--byungskerlog-sql-connect-poc.asia-east1.hosted.app)입니다. 2026-12-28에 [077afd2](https://github.com/byungsker/byungskerlog/commit/077afd237237208361007262ee66bd934e946ed7)를 rollout해 Cloud Run revision `byungskerlog-staging-build-2026-12-28-007`가 100% 트래픽을 처리합니다. 공개 페이지, 주요 Firestore API, sitemap, robots.txt, ISR, Google 관리자 로그인, 세션 쿠키와 OpenAI 기반 SNS 변환을 staging에서 확인했습니다. 운영 도메인과 기존 Vercel production은 rollback 대상으로 유지하며, `main` 병합과 운영 도메인 전환은 아직 하지 않았습니다.
 
 ## 로컬 개발
 
@@ -33,4 +33,4 @@ npx tsc --noEmit
 npm run build
 ```
 
-기존 Neon 데이터베이스를 읽어 Firestore로 이관하는 보조 검증 도구는 `lib/firebase-firestore-poc/`에 있습니다. 앱 런타임과 App Hosting build는 Neon 연결을 사용하지 않습니다.
+Neon source를 읽는 기존 snapshot 및 이관 감사 도구는 `lib/firebase-firestore-poc/`에 보관합니다. 앱 runtime과 App Hosting build에는 Neon 연결 문자열을 설정하지 않으며, 새 앱 동작은 Firebase Authentication, Firestore와 Storage를 사용합니다.

@@ -14,9 +14,10 @@
 
 - project는 복구되어 `ACTIVE`이고 기존 billing account 연결이 켜져 있습니다. Firestore Standard database와 Storage bucket은 `asia-east1`에 있습니다.
 - 2026-12-28 read-only 점검에서 Firestore root collection 6,632개 문서, Storage object 71개, composite index 19개(`READY`)를 확인했습니다. 12월 24일 기록보다 `postViews` 3개, `readingSessions` 3개, `postViewVisitors` 3개, `uniqueVisitors` 2개가 늘었습니다. 이는 최초 snapshot 뒤의 staging 활동으로 보이며, 복구 후 현재 Neon 원본과 전체 digest 대조는 아직 하지 않았습니다.
-- App Hosting rollout은 commit [`19883fd`](https://github.com/byungsker/byungskerlog/commit/19883fddccf6d2a7a35a860db196dcf362d49fc7)에서 성공했고, Cloud Run revision `byungskerlog-staging-build-2026-12-28-004`는 `Ready`이며 트래픽 100%를 받습니다.
-- 현재 App Hosting 공개 URL에서 홈페이지, 게시물 페이지와 Firestore-backed API가 HTTP 200을 반환합니다. ISR 게시물 응답은 `s-maxage=3600`을 반환했고, 반복 요청에서 CDN cache hit를 확인했습니다.
+- App Hosting rollout은 commit [`077afd2`](https://github.com/byungsker/byungskerlog/commit/077afd237237208361007262ee66bd934e946ed7)에서 성공했고, Cloud Run revision `byungskerlog-staging-build-2026-12-28-007`는 `Ready`이며 트래픽 100%를 받습니다. revision environment에는 Firebase 설정과 OpenAI secret reference가 있으며 `DATABASE_URL` 계열 변수는 없습니다.
+- 2026-12-28 live smoke check에서 홈페이지, posts/tags/series/books/about API, sitemap과 robots.txt가 모두 HTTP 200을 반환했습니다. 앞선 ISR 확인에서는 게시물 응답의 `s-maxage=3600`과 반복 요청의 CDN cache hit를 확인했습니다.
 - Firebase Authentication Google 로그인을 staging에서 완료했고, `/api/auth/session`이 검증된 session user를 반환하며 관리자 글쓰기 화면에 접근할 수 있습니다. App Hosting proxy가 전달하는 same-origin browser 요청은 허용하고 cross-site 요청은 계속 거부합니다.
+- 관리자 화면에서 synthetic draft로 OpenAI SNS 변환을 실제 호출해 성공을 확인했고, 검증 뒤 해당 draft를 삭제했습니다. App Hosting request log에도 변환 API HTTP 200이 기록됐습니다.
 - 운영 도메인은 기존 Vercel에 남아 있습니다. production cutover와 `main` 병합은 아직 하지 않았습니다.
 
 이 PoC는 Prisma/Neon 데이터를 Firestore Emulator에서 검증하고, 승인된 Firebase staging project로 Production snapshot을 한 번 복사할 수 있다. Emulator 검증에서는 각 model의 문서 수와 전체 field digest를 비교한 뒤 관계 조회, 기본값, unique slug, view distinct 집계, reading session upsert, cascade delete를 확인한다.
@@ -143,4 +144,4 @@ ReadingSession update 검증에서는 `maxScrollDepth`의 최대값 유지, `rea
 
 Firestore Standard free quota는 database 하나당 저장 1 GiB, document read 50,000건/일, write 20,000건/일, delete 20,000건/일, outbound transfer 10 GiB/월이다. free quota는 project당 database 하나에 적용된다. [Firestore 가격 및 free quota](https://firebase.google.com/docs/firestore/pricing)
 
-사용자가 예상한 월 10,000회 이하 방문과 이번 snapshot 규모라면 free quota 안에 머물 가능성이 높다. 다만 query별 read 수와 Vercel ISR 동작을 붙여 계측하기 전에는 운영비가 항상 0원이라고 단정할 수 없다. 이번 Emulator 검증으로 발생한 Firestore 비용은 없다.
+사용자가 예상한 월 10,000회 이하 방문과 이번 snapshot 규모라면 free quota 안에 머물 가능성이 높다. 다만 query별 read 수와 App Hosting ISR 동작을 붙여 계측하기 전에는 운영비가 항상 0원이라고 단정할 수 없다. 이번 Emulator 검증으로 발생한 Firestore 비용은 없다.
