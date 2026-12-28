@@ -1,6 +1,4 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { PrismaClient } from "@prisma/client";
@@ -24,24 +22,6 @@ import { getFirestoreDistinctVisitorCounts } from "../firebase/firestore-analyti
 const PROJECT_ID = "demo-byungskerlog-firestore";
 const SOURCE_DEVELOPMENT_ENDPOINT = "ep-wandering-tree-a11ymokd";
 const SOURCE_PRODUCTION_ENDPOINT = "ep-old-poetry-a16nvu2i";
-
-function loadLocalEnvironment(): void {
-  const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-  const envPath = resolve(projectRoot, ".env.local");
-  const source = readFileSync(envPath, "utf8");
-
-  for (const line of source.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const separator = trimmed.indexOf("=");
-    if (separator < 1) continue;
-    const key = trimmed.slice(0, separator).trim();
-    let value = trimmed.slice(separator + 1).trim();
-    if (value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1);
-    else if (value.startsWith("'") && value.endsWith("'")) value = value.slice(1, -1);
-    if (!process.env[key]) process.env[key] = value;
-  }
-}
 
 function assertSafeSourceAndTarget(): "development" | "production" {
   const connectionString = process.env.DATABASE_URL;
@@ -347,7 +327,6 @@ async function verifyFirestoreOperations(db: ReturnType<typeof getFirestore>): P
 }
 
 async function verifyFirestoreMigration(): Promise<void> {
-  loadLocalEnvironment();
   const source = assertSafeSourceAndTarget();
   if (getApps().length === 0) initializeApp({ projectId: PROJECT_ID });
 

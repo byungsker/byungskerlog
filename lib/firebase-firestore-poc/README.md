@@ -21,6 +21,7 @@
 - commit [`1119815`](https://github.com/byungsker/byungskerlog/commit/111981544bd9f659ce92625e0681c84006d30266)의 App Hosting rollout `build-2026-12-28-010`은 성공했고 revision `byungskerlog-staging-build-2026-12-28-010`이 100% 트래픽을 받습니다. 홈페이지와 about, posts, tags, series, books, page API, sitemap, robots.txt가 HTTP 200을 반환하고 공개 posts API는 98개 글을 반환합니다. about과 글 상세의 `s-maxage=3600`도 확인했습니다.
 - Google Analytics와 AdSense client 및 글 광고 3개 slot 설정을 App Hosting build/runtime에 전달했고 게시물 응답에서 세 slot 설정이 모두 확인됩니다. 새 App Hosting backend에는 `blog.byungsker.com`, `byungskerlog.com`, `www.byungskerlog.com` domain mapping을 만들고 Firebase Auth 허용 domain에도 등록했습니다. 현재 DNS는 아직 Vercel을 가리킵니다.
 - `/api/books/search`는 현재 Vercel Production에서도 `ALADIN_API_KEY`가 없어 HTTP 500을 반환합니다. Vercel 환경 변수 목록과 현재 Firebase project의 Secret Manager에서 해당 key를 찾지 못해 책 검색 API는 이관 후에도 성공 검증이 막혀 있습니다.
+- App Hosting runtime에는 Neon 연결 설정이 없고, 로컬 `.env.local`에서도 `DATABASE_URL`과 `DATABASE_URL_UNPOOLED`를 제거했습니다. Vercel Production은 최종 DNS cutover 전까지 현재 운영/rollback 대상으로 남아 있어 Neon을 계속 사용합니다.
 - 운영 도메인은 기존 Vercel에 남아 있습니다. production cutover와 `main` 병합은 아직 하지 않았습니다.
 
 ## 최신 Production snapshot 동기화 (2026-12-28)
@@ -49,7 +50,7 @@ Vercel Production의 direct Neon 연결을 읽기 전용으로 사용해 현재 
 
 이 PoC는 Prisma/Neon 데이터를 Firestore Emulator에서 검증하고, 승인된 Firebase staging project로 Production snapshot을 한 번 복사할 수 있다. Emulator 검증에서는 각 model의 문서 수와 전체 field digest를 비교한 뒤 관계 조회, 기본값, unique slug, view distinct 집계, reading session upsert, cascade delete를 확인한다.
 
-Emulator 검증 경로는 실제 Firebase Firestore에 쓰지 않는다. 기본 source는 `.env.local`의 개발 Neon endpoint다. 운영 Neon을 Emulator에서 검증할 때는 `FIRESTORE_POC_SOURCE=production`과 운영 `DATABASE_URL`을 프로세스 환경으로 명시해야 한다. 두 모드 모두 허용된 Neon endpoint만 읽고, 연결 값은 로그나 파일에 출력하지 않는다.
+Emulator 검증 경로는 실제 Firebase Firestore에 쓰지 않는다. 이관 검증 script는 `.env.local`에서 Neon credential을 읽지 않는다. 검증할 때는 승인된 개발 또는 운영 Neon endpoint의 read-only `DATABASE_URL`을 프로세스 환경으로 명시해야 한다. 운영 Neon은 `FIRESTORE_POC_SOURCE=production`으로 지정한다. 두 모드 모두 허용된 Neon endpoint만 읽고, 연결 값은 로그나 파일에 출력하지 않는다.
 
 ## Production snapshot을 production Firestore로 복사
 
@@ -88,7 +89,7 @@ npx --yes firebase-tools@15.39.0 \
   'npx tsx lib/firebase-firestore-poc/verify-migration.ts'
 ```
 
-기본 검증에는 `.env.local`의 개발 `DATABASE_URL`이 사용되며 Neon에는 select query만 실행한다. 운영 검증은 `FIRESTORE_POC_SOURCE=production`과 운영 `DATABASE_URL`을 별도로 프로세스 환경에 전달한다.
+검증 script는 명시적으로 전달한 `DATABASE_URL`만 사용하며 Neon에는 select query만 실행한다. 운영 검증은 `FIRESTORE_POC_SOURCE=production`과 운영 `DATABASE_URL`을 프로세스 환경에 전달한다.
 
 ## 문서 model
 

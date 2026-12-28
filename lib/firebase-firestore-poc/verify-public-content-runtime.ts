@@ -1,8 +1,5 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import { PrismaClient } from "@prisma/client";
 import { getApps, initializeApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
@@ -27,25 +24,7 @@ import { migratePrismaSnapshotToFirestore, normalizeFirestoreValue } from "./fir
 const PROJECT_ID = "demo-byungskerlog-firestore";
 const ALLOWED_SOURCE_HOSTS = ["ep-old-poetry-a16nvu2i", "ep-wandering-tree-a11ymokd"];
 
-function loadLocalEnvironment(): void {
-  if (process.env.DATABASE_URL) return;
-  const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-  const source = readFileSync(resolve(projectRoot, ".env.local"), "utf8");
-  for (const line of source.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed || trimmed.startsWith("#")) continue;
-    const separator = trimmed.indexOf("=");
-    if (separator < 1) continue;
-    const key = trimmed.slice(0, separator).trim();
-    let value = trimmed.slice(separator + 1).trim();
-    if (value.startsWith('"') && value.endsWith('"')) value = value.slice(1, -1);
-    else if (value.startsWith("'") && value.endsWith("'")) value = value.slice(1, -1);
-    if (!process.env[key]) process.env[key] = value;
-  }
-}
-
 async function verifyPublicContentRuntime(): Promise<void> {
-  loadLocalEnvironment();
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) throw new Error("DATABASE_URL is required for the read-only snapshot source.");
   const sourceHost = new URL(databaseUrl).hostname;
@@ -104,7 +83,10 @@ async function verifyPublicContentRuntime(): Promise<void> {
       description: null,
     });
     assert.ok(createdSeries);
-    assert.equal((await updateFirestoreSeries(db, createdSeries.id, { name: "Updated emulator verification" }))?.name, "Updated emulator verification");
+    assert.equal(
+      (await updateFirestoreSeries(db, createdSeries.id, { name: "Updated emulator verification" }))?.name,
+      "Updated emulator verification"
+    );
     assert.equal(await deleteFirestoreSeries(db, createdSeries.id), true);
 
     const [canonicalPost, postByAlias, redirectTarget] = await Promise.all([
