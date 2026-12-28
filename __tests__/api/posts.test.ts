@@ -82,7 +82,14 @@ describe("Firestore 게시글 API", () => {
     const response = await GET(request("/api/posts?page=1&limit=1&type=LONG&tag=React"));
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({
-      posts: [{ id: "post-1", title: "첫 번째 글", tags: ["React"] }],
+      posts: [
+        {
+          id: "post-1",
+          title: "첫 번째 글",
+          tags: ["React"],
+          updatedAt: "2026-08-02T00:00:00.000Z",
+        },
+      ],
       pagination: { page: 1, limit: 1, total: 1, totalPages: 1 },
     });
     expect(mockGetFirestoreAdminPosts).toHaveBeenCalledWith(firestore);

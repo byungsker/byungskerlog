@@ -196,6 +196,7 @@ export async function GET(request: NextRequest) {
         type: post.type,
         published: post.published,
         createdAt: post.createdAt,
+        updatedAt: post.updatedAt,
         ...(includeUnpublishedRequested ? { linkedinUrl: post.linkedinUrl, threadsUrl: post.threadsUrl } : {}),
         totalViews: viewStats[post.id]?.totalViews ?? 0,
         dailyViews: viewStats[post.id]?.dailyViews ?? 0,
