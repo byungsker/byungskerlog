@@ -20,10 +20,17 @@ type UniqueKey = {
   entityId: string;
 };
 
-type DocumentEntry = {
+export interface FirestoreMigrationEntry {
   path: string;
   data: DocumentData;
-};
+}
+
+export interface PreparedMigrationSnapshot {
+  entries: FirestoreMigrationEntry[];
+  result: MigrationResult;
+}
+
+type DocumentEntry = FirestoreMigrationEntry;
 
 export interface MigrationCounts {
   posts: number;
@@ -135,7 +142,7 @@ function digestRecords(rows: unknown[]): string {
   return createHash("sha256").update(JSON.stringify(normalized)).digest("hex");
 }
 
-export async function migratePrismaSnapshotToFirestore(prisma: PrismaClient, db: Firestore): Promise<MigrationResult> {
+export async function preparePrismaMigrationSnapshot(prisma: PrismaClient): Promise<PreparedMigrationSnapshot> {
   const [
     postsWithTags,
     series,
@@ -194,9 +201,7 @@ export async function migratePrismaSnapshotToFirestore(prisma: PrismaClient, db:
     ...uniqueKeys.map(uniqueKeyEntry),
   ];
 
-  await writeEntries(db, entries);
-
-  return {
+  const result: MigrationResult = {
     counts: {
       posts: posts.length,
       series: series.length,
@@ -241,6 +246,14 @@ export async function migratePrismaSnapshotToFirestore(prisma: PrismaClient, db:
       ),
     },
   };
+
+  return { entries, result };
+}
+
+export async function migratePrismaSnapshotToFirestore(prisma: PrismaClient, db: Firestore): Promise<MigrationResult> {
+  const snapshot = await preparePrismaMigrationSnapshot(prisma);
+  await writeEntries(db, snapshot.entries);
+  return snapshot.result;
 }
 
 export function readingSessionDocumentId(postId: string, sessionId: string): string {

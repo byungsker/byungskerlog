@@ -13,12 +13,36 @@
 ## 현재 staging 상태 (2026-12-28)
 
 - project는 복구되어 `ACTIVE`이고 기존 billing account 연결이 켜져 있습니다. Firestore Standard database와 Storage bucket은 `asia-east1`에 있습니다.
-- 2026-12-28 read-only 점검에서 Firestore root collection 6,632개 문서, Storage object 71개, composite index 19개(`READY`)를 확인했습니다. 12월 24일 기록보다 `postViews` 3개, `readingSessions` 3개, `postViewVisitors` 3개, `uniqueVisitors` 2개가 늘었습니다. 이는 최초 snapshot 뒤의 staging 활동으로 보이며, 복구 후 현재 Neon 원본과 전체 digest 대조는 아직 하지 않았습니다.
+- 이전 read-only 점검에서는 Firestore 문서 6,632개, Storage object 71개, composite index 19개(`READY`)를 확인했습니다. 이 수치는 아래의 최신 Production snapshot 동기화 전 기록입니다.
 - App Hosting rollout은 commit [`eb87360`](https://github.com/byungsker/byungskerlog/commit/eb87360bdd5e58727f5b7a1ec742194fe5a514f9)에서 성공했고, Cloud Run revision `byungskerlog-staging-build-2026-12-28-008`는 `Ready`이며 트래픽 100%를 받습니다. revision environment에는 Firebase 설정과 OpenAI secret reference가 있으며 `DATABASE_URL` 계열 변수는 없습니다.
-- 2026-12-28 live smoke check에서 홈페이지, posts/tags/series/books/about API, sitemap과 robots.txt가 모두 HTTP 200을 반환했습니다. Vercel 운영 API와 Firebase staging의 공개 게시물 98개를 대조한 결과 ID, 본문, 태그, 수정시각이 일치했습니다. 비교 시 Vercel Blob URL을 Firebase Storage URL로 정규화하고 태그 배열 순서를 무시했습니다. `/api/posts` 응답의 `updatedAt`은 98개 전부 반환됩니다. 앞선 ISR 확인에서는 게시물 응답의 `s-maxage=3600`과 반복 요청의 CDN cache hit를 확인했습니다.
+- 2026-12-28 live smoke check에서는 홈페이지, posts/tags/series/books/about API, sitemap과 robots.txt가 HTTP 200을 반환했습니다. 앞선 ISR 확인에서는 게시물 응답의 `s-maxage=3600`과 반복 요청의 CDN cache hit를 확인했습니다.
 - Firebase Authentication Google 로그인을 staging에서 완료했고, `/api/auth/session`이 검증된 session user를 반환하며 관리자 글쓰기 화면에 접근할 수 있습니다. App Hosting proxy가 전달하는 same-origin browser 요청은 허용하고 cross-site 요청은 계속 거부합니다.
 - 관리자 화면에서 synthetic draft로 OpenAI SNS 변환을 실제 호출해 성공을 확인했고, 검증 뒤 해당 draft를 삭제했습니다. App Hosting request log에도 변환 API HTTP 200이 기록됐습니다.
 - 운영 도메인은 기존 Vercel에 남아 있습니다. production cutover와 `main` 병합은 아직 하지 않았습니다.
+
+## 최신 Production snapshot 동기화 (2026-12-28)
+
+Vercel Production의 direct Neon 연결을 읽기 전용으로 사용해 현재 Firestore database를 최신 snapshot으로 다시 맞췄습니다. 변경된 문서는 덮어쓰고 snapshot에 없는 기존 staging 문서 17개를 제거한 뒤, 모든 model의 전체 field digest와 파생 집계 digest를 재검증했습니다.
+
+| 데이터               | Firestore 문서 수 |
+| -------------------- | ----------------: |
+| Post                 |                99 |
+| Series               |                 7 |
+| Book                 |                 0 |
+| PostView             |             2,274 |
+| ReadingSession       |               363 |
+| Page                 |                 1 |
+| Draft                |                29 |
+| CustomSnippet        |                 0 |
+| Tag                  |               288 |
+| AIKnowledgePreset    |                 1 |
+| AIKnowledgeReference |                 0 |
+| uniqueKeys           |               683 |
+| postViewVisitors     |             1,958 |
+| uniqueVisitors       |             1,426 |
+| **전체**             |         **7,129** |
+
+게시물 tag link 439개, 초안 tag link 113개도 일치했습니다. Vercel Blob URL 71개를 Firebase Storage로 다시 복사하고 55개 문서의 URL을 갱신했습니다. 동기화 후 425개 콘텐츠 문서를 다시 검사해 Vercel Blob URL이 0개임을 확인했습니다. Vercel Production은 계속 운영 중이므로 cutover 직전에는 그동안 발생한 추가 쓰기를 마지막으로 다시 동기화해야 합니다.
 
 이 PoC는 Prisma/Neon 데이터를 Firestore Emulator에서 검증하고, 승인된 Firebase staging project로 Production snapshot을 한 번 복사할 수 있다. Emulator 검증에서는 각 model의 문서 수와 전체 field digest를 비교한 뒤 관계 조회, 기본값, unique slug, view distinct 집계, reading session upsert, cascade delete를 확인한다.
 
