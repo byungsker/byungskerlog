@@ -2,13 +2,21 @@
 
 > **이관 기록:** 아래 내용은 Neon에서 Firestore로 전환할 때 수행한 POC 단계와 당시 dual-write 설정을 기록합니다. 현재 앱 runtime과 App Hosting build는 Firestore를 사용하며, 이 문서의 당시 backend 기본값 설명은 현행 설정이 아닙니다.
 
-## 현재 staging 상태 (2026-12-24)
+## 당시 staging 이관 검증 (2026-12-24)
 
 - Firestore Standard `asia-east1`에는 snapshot 검증으로 확인한 6,621개 문서가 있습니다. 11개 Prisma model의 source/target digest와 tag 관계가 일치했습니다.
 - Vercel Blob에서 Firebase Storage로 이미지 71개를 복사했고, Firestore의 55개 문서 URL을 갱신했습니다. 기존 Vercel Blob URL은 0개이며 Firebase URL 71개가 HTTP 200을 반환했습니다.
 - Firebase App Hosting staging rollout은 [081034f](https://github.com/byungsker/byungskerlog/commit/081034fb1dd60d991a41b98bd3a07f9a4d27553c)에서 성공했습니다. live runtime environment에는 `DATABASE_URL`과 `DATABASE_URL_UNPOOLED`가 없습니다.
 - 게시물 페이지와 Firestore-backed public APIs는 staging에서 HTTP 200을 반환했습니다. 게시물 응답은 `s-maxage=3600`을 제공했고 반복 요청에서 `Age`가 증가했습니다.
 - 이 staging 검증은 운영 도메인 cutover가 아닙니다. 기존 Vercel production은 `main` 병합과 최종 cutover 전까지 그대로 운영됩니다.
+
+## 현재 staging 상태 (2026-12-28)
+
+- project는 복구되어 `ACTIVE`이고 billing account 연결이 켜져 있습니다. Firestore Standard database와 Storage bucket이 `asia-east1`에 존재합니다. 복구 후 document/object 수와 전체 digest는 아직 다시 검증하지 않았습니다.
+- App Hosting rollout은 commit [`ebe3c95`](https://github.com/byungsker/byungskerlog/commit/ebe3c95614845a8529b994d807724489748549a1)에서 성공했고, 새 Cloud Run revision은 `Ready`입니다.
+- App Hosting 공개 URL은 HTTP 503을 반환합니다. App Hosting request log에는 503이 기록되지만 같은 시각 Cloud Run request log에 앱 요청이 없어, 페이지/API/ISR의 runtime 검증은 완료되지 않았습니다. 2026-12-24의 HTTP 200 기록은 당시 검증 결과로만 취급합니다.
+- Firebase Hosting `web-preview` URL도 HTTP 503을 반환합니다. App Hosting과 preview가 외부에서 열리는 상태로 확인되기 전까지 staging은 operational로 표시하지 않습니다.
+- 운영 도메인은 기존 Vercel에 남아 있습니다. 최종 project ID `byungskerlog` 생성은 project quota 승인 대기 중입니다.
 
 이 PoC는 Prisma/Neon 데이터를 Firestore Emulator에서 검증하고, 승인된 Firebase staging project로 Production snapshot을 한 번 복사할 수 있다. Emulator 검증에서는 각 model의 문서 수와 전체 field digest를 비교한 뒤 관계 조회, 기본값, unique slug, view distinct 집계, reading session upsert, cascade delete를 확인한다.
 
