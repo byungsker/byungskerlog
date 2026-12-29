@@ -71,3 +71,7 @@ env:
       - RUNTIME
   - variable: OPENAI_API_KEY
     secret: OPENAI_API_KEY
+  - variable: YES24_API_KEY
+    secret: YES24_API_KEY
+    availability:
+      - RUNTIME
