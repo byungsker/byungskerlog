@@ -1,7 +1,6 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
-import logoByungsker from "@/public/logo-byungsker.png";
 import type { Metadata } from "next";
 import { format } from "date-fns";
 import { ArrowLeft, BookOpen } from "lucide-react";
@@ -109,7 +108,7 @@ export default async function SeriesDetailPage({ params }: SeriesDetailPageProps
                       ) : (
                         <div className="default-thumbnail absolute inset-0 flex items-center justify-center bg-gradient-to-br from-muted to-muted/50">
                           <Image
-                            src={logoByungsker}
+                            src="/logo-byungsker.png"
                             alt="Default thumbnail"
                             className="h-auto w-20 opacity-50"
                           />

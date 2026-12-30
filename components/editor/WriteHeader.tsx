@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import logoByungsker from "@/public/logo-byungsker.png";
 import { usePathname } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/Button";
@@ -56,7 +55,7 @@ export function WriteHeader({
               className="flex shrink-0 items-center gap-2 hover:opacity-80 transition-opacity"
             >
               <Image
-                src={logoByungsker}
+                src="/logo-byungsker.png"
                 alt="병스커 BLOG"
                 width={144}
                 height={20}
