@@ -6,7 +6,7 @@ import { siteConfig, siteTitle } from "@/lib/site-config";
 import { getPostOpenGraphImageUrl } from "@/lib/post-open-graph-url";
 import { isPostIndexable } from "@/lib/content-policy";
 
-export const revalidate = 3600;
+export const revalidate = 86400;
 export const dynamicParams = true; // 빌드에 없는 slug도 ISR로 처리
 
 const siteUrl = siteConfig.url;

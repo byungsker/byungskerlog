@@ -7,7 +7,7 @@ import { isPostIndexable } from "@/lib/content-policy";
 import { getCanonicalLongPost, getPost, getPublishedPostRedirectTarget } from "@/lib/post-data";
 import { getCanonicalPostSlug } from "@/lib/public-post-policy";
 
-export const revalidate = 3600;
+export const revalidate = 86400;
 export const dynamicParams = true; // 빌드에 없는 slug도 ISR로 처리
 
 const siteUrl = siteConfig.url;
