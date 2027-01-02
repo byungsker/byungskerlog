@@ -1,5 +1,6 @@
 import { prisma } from "@/lib/prisma";
 import { unstable_cache } from "next/cache";
+import { toHomePost } from "@/lib/home-post";
 import { PostListClient } from "./PostListClient";
 import { getPublicPostSlugFilter } from "@/lib/public-post-policy";
 
@@ -28,12 +29,9 @@ const getPosts = unstable_cache(
         },
       },
     });
-    return postsRaw.map((p) => ({
-      ...p,
-      tags: p.tags.map((t) => t.name),
-    }));
+    return postsRaw.map((p) => toHomePost({ ...p, tags: p.tags.map((t) => t.name) }));
   },
-  ["home-posts"],
+  ["home-posts-card-v3"],
   { revalidate: 3600, tags: ["posts"] }
 );
 

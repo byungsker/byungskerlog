@@ -10,7 +10,6 @@ import { PostListSkeleton } from "@/components/skeleton/PostListSkeleton";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/Tabs";
-import { calculateReadingTime } from "@/lib/reading-time";
 import { useBlogUser } from "@/lib/client-auth";
 import { useRouter } from "next/navigation";
 import { useHomePosts, usePopularPosts, type HomePost } from "@/hooks/usePosts";
@@ -171,7 +170,7 @@ export function PostListClient({ initialData }: PostListClientProps) {
                             {format(new Date(post.createdAt), "yyyy.MM.dd")}
                           </time>
                           <span>·</span>
-                          <span>{calculateReadingTime(post.content)}</span>
+                          <span>{post.readingTime}</span>
                         </div>
                       </div>
                       {post.tags && post.tags.length > 0 && (
@@ -276,7 +275,7 @@ export function PostListClient({ initialData }: PostListClientProps) {
                           {format(new Date(post.createdAt), "MMM d, yyyy")}
                         </time>
                         <span>·</span>
-                        <span>{calculateReadingTime(post.content)}</span>
+                        <span>{post.readingTime}</span>
                       </div>
                       <div className="post-item-tags-row flex items-center gap-1.5 mt-3">
                         {post.tags && post.tags.length > 0 && (

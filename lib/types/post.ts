@@ -84,10 +84,10 @@ export interface AdminPostListItem {
   completionRate?: number | null;
 }
 
-/**
- * Alias for Post used in home page contexts
- */
-export type HomePost = Post;
+/** Card data only; the full article body is not serialized into the home page. */
+export interface HomePost extends PostPreview {
+  readingTime: string;
+}
 
 /**
  * Short Post type (subset of Post with type="SHORT")

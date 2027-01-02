@@ -78,7 +78,7 @@ export default async function SeriesPage() {
 
         <section className="series-grid grid grid-cols-1 md:grid-cols-2 gap-6">
           {seriesList.map((series) => (
-            <Link key={series.id} href={`/series/${series.slug}`} className="block group">
+            <Link key={series.id} href={`/series/${series.slug}`} prefetch={false} className="block group">
               <Card className="series-card h-full overflow-hidden border-border/40 bg-card/50 hover:bg-card hover:shadow-md transition-all duration-300 group-hover:border-emerald-500/50">
                 <CardHeader className="pb-3">
                   <div className="series-card-meta flex items-center gap-2 mb-2">

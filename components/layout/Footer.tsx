@@ -51,6 +51,7 @@ export function Footer() {
           <div className="footer-brand">
             <Link
               href="/"
+              prefetch={false}
               aria-label="병스커로그 홈"
               draggable={false}
               onContextMenu={(event) => event.preventDefault()}
@@ -89,7 +90,7 @@ export function Footer() {
                       {item.label}<span className="ml-1" aria-hidden="true">↗</span>
                     </a>
                   ) : (
-                    <Link key={item.href} href={item.href} className="inline-flex min-h-8 items-center hover:text-foreground">
+                    <Link key={item.href} href={item.href} prefetch={false} className="inline-flex min-h-8 items-center hover:text-foreground">
                       {item.label}
                     </Link>
                   )
