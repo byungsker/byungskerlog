@@ -58,6 +58,7 @@ export function Header() {
         <div className="max-w-5xl mx-auto flex h-16 items-center justify-between">
           <Link
             href="/"
+            prefetch={false}
             className="flex items-center gap-2 hover:opacity-80 transition-opacity"
             draggable={false}
             onContextMenu={(event) => event.preventDefault()}
@@ -86,7 +87,7 @@ export function Header() {
                 <Link
                   key={item.href}
                   href={item.href}
-                  prefetch={true}
+                  prefetch={false}
                   className={cn(
                     "desktop-nav-link inline-flex min-h-11 min-w-11 items-center justify-center whitespace-nowrap text-sm font-medium transition-colors hover:text-primary",
                     isActive ? "text-foreground" : "text-muted-foreground"
@@ -151,7 +152,7 @@ export function Header() {
                       <Link
                         key={item.href}
                         href={item.href}
-                        prefetch={true}
+                        prefetch={false}
                         onClick={() => setIsOpen(false)}
                         className={cn(
                           "mobile-nav-link inline-flex min-h-11 min-w-11 items-center px-4 py-2 text-lg font-medium transition-colors hover:text-primary",

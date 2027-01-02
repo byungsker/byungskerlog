@@ -7,7 +7,9 @@ import { isPostIndexable } from "@/lib/content-policy";
 import { getCanonicalLongPost, getPost, getPublishedPostRedirectTarget } from "@/lib/post-data";
 import { getCanonicalPostSlug } from "@/lib/public-post-policy";
 
-export const revalidate = 86400;
+// CMS mutations invalidate affected paths immediately. Keep a weekly fallback for
+// maintenance outside the CMS; unchanged articles should not regenerate daily.
+export const revalidate = 604800;
 export const dynamicParams = true; // 빌드에 없는 slug도 ISR로 처리
 
 const siteUrl = siteConfig.url;

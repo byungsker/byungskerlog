@@ -105,6 +105,7 @@ export function PostDetail({
 
             <Link
               href={backLink}
+              prefetch={false}
               className="back-to-posts inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground transition-colors mb-6"
             >
               <ArrowLeft className="h-4 w-4" />
@@ -231,7 +232,7 @@ export function PostDetail({
                 <Separator className="my-12" />
                 <section className="linked-post-section">
                   {post.type === "LONG" && post.linkedShortPost && (
-                    <Link href={`/short/${post.linkedShortPost.slug}`} className="group block">
+                    <Link href={`/short/${post.linkedShortPost.slug}`} prefetch={false} className="group block">
                       <Card className="transition-colors hover:border-primary bg-gradient-to-r from-amber-500/5 to-orange-500/5 border-amber-500/20">
                         <CardHeader className="pb-3">
                           <div className="flex items-center gap-2 text-sm text-amber-600 dark:text-amber-400 mb-2">
@@ -247,7 +248,7 @@ export function PostDetail({
                     </Link>
                   )}
                   {post.type === "SHORT" && post.linkedLongPost && (
-                    <Link href={`/posts/${post.linkedLongPost.slug}`} className="group block">
+                    <Link href={`/posts/${post.linkedLongPost.slug}`} prefetch={false} className="group block">
                       <Card className="transition-colors hover:border-primary bg-gradient-to-r from-blue-500/5 to-indigo-500/5 border-blue-500/20">
                         <CardHeader className="pb-3">
                           <div className="flex items-center gap-2 text-sm text-blue-600 dark:text-blue-400 mb-2">
@@ -269,7 +270,7 @@ export function PostDetail({
             <Separator className="my-12" />
             <nav className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {prevPost ? (
-                <Link href={`${basePath}/${prevPost.slug}`} className="group">
+                <Link href={`${basePath}/${prevPost.slug}`} prefetch={false} className="group">
                   <Card className="h-full transition-colors hover:border-primary">
                     <CardHeader className="pb-3">
                       <div className="flex items-center text-sm text-muted-foreground mb-2">
@@ -286,7 +287,7 @@ export function PostDetail({
                 <div />
               )}
               {nextPost ? (
-                <Link href={`${basePath}/${nextPost.slug}`} className="group">
+                <Link href={`${basePath}/${nextPost.slug}`} prefetch={false} className="group">
                   <Card className="h-full transition-colors hover:border-primary">
                     <CardHeader className="pb-3">
                       <div className="flex items-center justify-end text-sm text-muted-foreground mb-2">

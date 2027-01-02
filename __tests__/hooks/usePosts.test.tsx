@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
+import { toHomePost } from "@/lib/home-post";
 import { usePosts, useHomePosts, usePopularPosts } from "@/hooks/usePosts";
 import { server } from "../mocks/server";
 import { mockPosts, mockPagination } from "../mocks/handlers";
@@ -135,18 +136,20 @@ describe("useHomePosts", () => {
     });
 
     expect(result.current.data).toHaveLength(mockPosts.length);
-    expect(result.current.data?.[0].title).toBe("테스트 포스트 1");
+    expect(result.current.data?.[0]).toMatchObject({ title: "테스트 포스트 1", readingTime: "약 1분" });
+    expect(result.current.data?.[0]).not.toHaveProperty("content");
   });
 
   it("initialData가 있으면 초기값으로 사용한다", () => {
     const { result } = renderHook(
-      () => useHomePosts({ initialData: mockPosts }),
+      () => useHomePosts({ initialData: mockPosts.map(toHomePost) }),
       {
         wrapper: createWrapper(),
       }
     );
 
-    expect(result.current.data).toEqual(mockPosts);
+    expect(result.current.data).toEqual(mockPosts.map(toHomePost));
+    expect(result.current.data?.[0]).not.toHaveProperty("content");
   });
 });
 

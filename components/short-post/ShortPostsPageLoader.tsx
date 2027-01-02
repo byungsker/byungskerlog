@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import { getPostListCacheKey } from "@/lib/post-cache";
 import { unstable_cache } from "next/cache";
@@ -9,7 +10,7 @@ interface ShortPostsPageLoaderProps {
   countOnly?: boolean;
 }
 
-const getShortPosts = (page: number) =>
+const getShortPosts = cache((page: number) =>
   unstable_cache(
     async () => {
       const limit = 20;
@@ -63,7 +64,8 @@ const getShortPosts = (page: number) =>
     },
     [getPostListCacheKey("short", page)],
     { revalidate: 3600, tags: ["posts", "short-posts"] }
-  )();
+  )()
+);
 
 export async function ShortPostsPageLoader({ page, countOnly }: ShortPostsPageLoaderProps) {
   const data = await getShortPosts(page);

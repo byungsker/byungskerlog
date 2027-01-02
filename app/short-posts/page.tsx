@@ -1,5 +1,6 @@
 import { ShortPostsPageLoader } from "@/components/short-post/ShortPostsPageLoader";
 import type { Metadata } from "next";
+import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { isPostIndexable } from "@/lib/content-policy";
 import { getPublicPostSlugFilter } from "@/lib/public-post-policy";
@@ -8,12 +9,24 @@ import { siteTitle, siteUrl } from "@/lib/site-config";
 export const revalidate = 3600;
 export const dynamic = "force-dynamic";
 
+const getShouldIndexShorts = unstable_cache(
+  async () => {
+    const posts = await prisma.post.findMany({
+      where: { published: true, type: "SHORT", slug: getPublicPostSlugFilter() },
+      select: { content: true },
+    });
+    let indexable = 0;
+    for (const post of posts) {
+      if (isPostIndexable("SHORT", post.content) && ++indexable >= 3) return true;
+    }
+    return false;
+  },
+  ["short-indexability-v1"],
+  { revalidate: 3600, tags: ["posts", "short-posts"] }
+);
+
 export async function generateMetadata(): Promise<Metadata> {
-  const posts = await prisma.post.findMany({
-    where: { published: true, type: "SHORT", slug: getPublicPostSlugFilter() },
-    select: { content: true },
-  });
-  const shouldIndex = posts.filter((post) => isPostIndexable("SHORT", post.content)).length >= 3;
+  const shouldIndex = await getShouldIndexShorts();
 
   return {
     title: "짧은 글",

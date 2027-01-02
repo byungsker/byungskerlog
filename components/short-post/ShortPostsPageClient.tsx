@@ -185,7 +185,7 @@ export function ShortPostsPageClient({ initialData, currentPage }: ShortPostsPag
             disabled={pagination.page === 1}
             className={pagination.page === 1 ? "pointer-events-none opacity-50" : ""}
           >
-            <Link href={`/short-posts?page=${pagination.page - 1}`}>
+            <Link href={`/short-posts?page=${pagination.page - 1}`} prefetch={false}>
               <ChevronLeft className="h-4 w-4 mr-1" />
               이전
             </Link>
@@ -194,7 +194,7 @@ export function ShortPostsPageClient({ initialData, currentPage }: ShortPostsPag
           <div className="flex items-center gap-1">
             {Array.from({ length: pagination.totalPages }, (_, i) => i + 1).map((pageNum) => (
               <Button key={pageNum} variant={pageNum === pagination.page ? "default" : "outline"} size="sm" asChild>
-                <Link href={`/short-posts?page=${pageNum}`}>{pageNum}</Link>
+                <Link href={`/short-posts?page=${pageNum}`} prefetch={false}>{pageNum}</Link>
               </Button>
             ))}
           </div>
@@ -206,7 +206,7 @@ export function ShortPostsPageClient({ initialData, currentPage }: ShortPostsPag
             disabled={pagination.page === pagination.totalPages}
             className={pagination.page === pagination.totalPages ? "pointer-events-none opacity-50" : ""}
           >
-            <Link href={`/short-posts?page=${pagination.page + 1}`}>
+            <Link href={`/short-posts?page=${pagination.page + 1}`} prefetch={false}>
               다음
               <ChevronRight className="h-4 w-4 ml-1" />
             </Link>

@@ -86,7 +86,7 @@ export default async function SeriesDetailPage({ params }: SeriesDetailPageProps
       <div className="max-w-5xl mx-auto">
         <nav className="series-nav mb-6">
           <Button variant="ghost" size="sm" asChild className="gap-2">
-            <Link href="/series">
+            <Link href="/series" prefetch={false}>
               <ArrowLeft className="h-4 w-4" />
               모든 시리즈
             </Link>

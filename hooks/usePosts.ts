@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type { Post, HomePost } from "@/lib/types/post";
 import type { Pagination } from "@/lib/types/api";
+import { toHomePost } from "@/lib/home-post";
 import { queryKeys } from "@/lib/queryKeys";
 import { apiClient } from "@/lib/api/client";
 
@@ -49,7 +50,7 @@ export function usePosts(options: UsePostsOptions = {}) {
 }
 
 interface UseHomePostsOptions {
-  initialData?: Post[];
+  initialData?: HomePost[];
 }
 
 export function useHomePosts(options: UseHomePostsOptions = {}) {
@@ -59,7 +60,7 @@ export function useHomePosts(options: UseHomePostsOptions = {}) {
     queryKey: queryKeys.posts.homeLatest(),
     queryFn: async () => {
       const data = await apiClient.get<PostsData>("/api/posts");
-      return data.posts;
+      return data.posts.map(toHomePost);
     },
     initialData,
     staleTime: 60 * 60 * 1000, // 1시간
@@ -73,7 +74,7 @@ export function usePopularPosts(enabled: boolean = true) {
     queryKey: queryKeys.posts.homePopular(),
     queryFn: async () => {
       const data = await apiClient.get<PostsData>("/api/posts?sortBy=popular");
-      return data.posts;
+      return data.posts.map(toHomePost);
     },
     staleTime: 5 * 60 * 1000,
     enabled,

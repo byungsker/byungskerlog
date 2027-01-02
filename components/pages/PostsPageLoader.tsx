@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { getPostListCacheKey } from "@/lib/post-cache";
@@ -9,7 +10,7 @@ interface PostsPageLoaderProps {
   countOnly?: boolean;
 }
 
-const getPosts = (page: number) =>
+const getPosts = cache((page: number) =>
   unstable_cache(
     async () => {
       const limit = 20;
@@ -64,7 +65,8 @@ const getPosts = (page: number) =>
     },
     [getPostListCacheKey("long", page)],
     { revalidate: 3600, tags: ["posts"] }
-  )();
+  )()
+);
 
 export async function PostsPageLoader({ page, countOnly }: PostsPageLoaderProps) {
   const data = await getPosts(page);
